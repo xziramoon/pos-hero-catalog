@@ -63,6 +63,15 @@
   .tr .lk b { font-weight: 700; border-bottom: 2px solid #000; }
   .tr .ft { margin-top: 12px; border-top: 2px solid #000; padding-top: 8px; display: flex; justify-content: space-between; gap: 12px; font-size: 15px; font-weight: 700; }
 
+  /* ---------- QR โอนเงินท้ายใบเสร็จ ---------- */
+  .pq { padding: 6px 18px 14px; text-align: center; }
+  .pq .cut { border-top: 3px dashed #000; margin: 4px 0 10px; }
+  .pq .t { font-size: 30px; line-height: 1.3; }
+  .pq .amt { font-size: 64px; line-height: 1.15; margin: 2px 0 6px; }
+  .pq .qr { line-height: 0; margin: 4px 0 8px; }
+  .pq .qr svg { display: block; margin: 0 auto; }
+  .pq .n { font-size: 22px; line-height: 1.4; }
+
   /* ---------- คูปองส่วนลด ---------- */
   .cp { padding: 6px 18px 14px; text-align: center; }
   .cp .cut { border-top: 3px dashed #000; margin: 4px 0 10px; }
@@ -80,6 +89,7 @@
 <div id="slip"></div>
 <script src="code128.js"></script>
 <script src="tarot-cards.js"></script>
+<script src="../qrlock/vendor/qrcode.js"></script>
 <script>
   var KRATHONG_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 100" width="120" height="100"><g fill="#fff" stroke="#000" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">' +
     '<path d="M16 66 L26 44 L36 66Z"/><path d="M34 66 L44 44 L54 66Z"/><path d="M50 66 L60 44 L70 66Z"/><path d="M66 66 L76 44 L86 66Z"/><path d="M84 66 L94 44 L104 66Z"/>' +
@@ -171,6 +181,25 @@
   }
 
   // c = { percent, code ("SH-ABC234"), raw ("SHABC234" ใช้เข้ารหัสบาร์โค้ด), expires ("วว/ดด/ปปปป" พ.ศ.") } — คืนความสูง (px)
+  // QR โอนเงิน EMVCo: ข้อความ QR จาก qrlock/qr-builder (ล็อกยอดแล้ว) วาดเป็นสี่เหลี่ยมจำนวนเต็มพิกเซล (ขาวดำคม ไม่เบลอ)
+  function qrSvg(text) {
+    var q = qrcode(0, 'M'); q.addData(text); q.make();
+    var n = q.getModuleCount(), cell = Math.max(3, Math.min(8, Math.floor(360 / n))), pad = 4 * cell, size = n * cell + pad * 2, r = '';
+    for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) if (q.isDark(y, x)) r += '<rect x="' + (pad + x * cell) + '" y="' + (pad + y * cell) + '" width="' + cell + '" height="' + cell + '"/>';
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="' + size + '" height="' + size + '" viewBox="0 0 ' + size + ' ' + size + '" shape-rendering="crispEdges" fill="#000">' + r + '</svg>';
+  }
+
+  // c = { payload, amount ('360.00'), shopName } — คืนความสูง (px)
+  window.renderPayQr = function (c) {
+    var el = document.getElementById('slip');
+    var amt = Number(c.amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    el.innerHTML = '<div class="pq"><div class="cut"></div><div class="t">สแกนจ่ายเงินโอน</div>' +
+      '<div class="amt">฿ ' + esc(amt) + '</div><div class="qr">' + qrSvg(c.payload) + '</div>' +
+      (c.shopName ? '<div class="n">' + esc(c.shopName) + '</div>' : '') +
+      '<div class="n">QR นี้ใช้ได้ตามยอดข้างบนเท่านั้น</div></div>';
+    return Math.ceil(el.getBoundingClientRect().height);
+  };
+
   window.renderCoupon = function (c) {
     var el = document.getElementById('slip');
     el.innerHTML = '<div class="cp"><div class="cut"></div>' +

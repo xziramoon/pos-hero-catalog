@@ -7,6 +7,8 @@ const { spawn, execFile } = require('child_process');
 const { BrowserWindow, Notification, ipcMain, clipboard, shell } = require('electron');
 const logic = require('./logic');
 const slipRenderer = require('./slip-renderer');
+let receiptQr = null; // QR โอนเงินท้ายใบเสร็จ (ตั้งจากหน้าต่าง QR ล็อกยอด) พังตรงนี้ต้องไม่กระทบเซียมซี/การตัดกระดาษ
+try { receiptQr = require('./receipt-qr').shared; } catch (e) { console.warn('[fortune] receipt-qr load failed:', e && e.message); }
 let coupon = null; // คูปองพังต้องไม่ทำให้เซียมซี/การตัดกระดาษพัง — โหลดไม่ได้ = ไม่มีคูปอง
 try { coupon = require('./coupon-core'); } catch (e) { console.warn('[fortune] coupon-core load failed:', e && e.message); }
 let billReader = null; // ตัวอ่านบิลจากไฟล์ spool — โหลดไม่ได้ = ใช้ยอด/สินค้าที่แคชเชียร์กรอกเอง
@@ -150,8 +152,11 @@ async function handleBatch(evts) {
       // คูปองต่อท้ายเซียมซีก่อนคำสั่งตัด (หนึ่งชุด = หนึ่งคูปอง) พลาดตรงไหน = พิมพ์เซียมซีเดิม ใบเสร็จต้องถูกตัดเสมอ
       let minted = [];
       try { minted = await buildCoupons(Math.max(1, slipCount)); for (const m of minted) parts.push(m.buf); } catch (e) { minted = []; log(`# coupon skipped: ${e && e.message}`); }
+      let payQr = null;
+      try { payQr = await payQrPart(); if (payQr) parts.push(payQr.buf); } catch (e) { payQr = null; log(`# pay qr skipped: ${e && e.message}`); }
       parts.push(logic.FEED_AND_CUT);
       await sendBytes(Buffer.concat(parts));
+      if (payQr) { receiptQr.clear(); log(`# pay qr ${payQr.amount} printed`); }
       for (let i = 0; i < slipCount; i++) bumpStats();
       log(`# slip #${picked.join(',#')} sent for jobs [${ids}]`);
       for (const m of minted) {
@@ -166,8 +171,23 @@ async function handleBatch(evts) {
       // ตกลงมาตัดกระดาษอย่างเดียว — ใบเสร็จต้องถูกตัดเสมอ
     }
   }
-  try { await sendBytes(logic.FEED_AND_CUT); log(`# cut sent for jobs [${ids}]`); }
+  try {
+    // ไม่มีเซียมซี (นอกช่วงวันที่/เซียมซีพลาด) แต่เป็นใบเสร็จและมี QR รออยู่ → ยังต้องแนบ QR ก่อนตัด
+    let payQr = null;
+    if (evts.some((e) => logic.matchesReceipt(e.doc, settings.docFilter))) { try { payQr = await payQrPart(); } catch (e) { log(`# pay qr skipped: ${e && e.message}`); } }
+    await sendBytes(payQr ? Buffer.concat([payQr.buf, logic.FEED_AND_CUT]) : logic.FEED_AND_CUT);
+    if (payQr) { receiptQr.clear(); log(`# pay qr ${payQr.amount} printed`); }
+    log(`# cut sent for jobs [${ids}]`);
+  }
   catch (e) { log(`# cut failed for jobs [${ids}]: ${e && e.message}`); notify('POS Hero: ตัดกระดาษไม่สำเร็จ', 'ตรวจสอบเครื่องพิมพ์ หรือตั้งไดรเวอร์ Paper Cut กลับเป็น Cut'); }
+}
+
+// QR โอนเงินที่แคชเชียร์เตรียมไว้ (ถ้ามี/ไม่หมดอายุ) → { buf, amount } ยังไม่ล้าง: ล้างหลังส่งเครื่องพิมพ์สำเร็จเท่านั้น
+async function payQrPart() {
+  const q = receiptQr && receiptQr.peek();
+  if (!q) return null;
+  const buf = await withTimeout(slipRenderer.renderPayQr({ payload: q.payload, amount: q.amount }, ctx.buildRaster), 10000, 'render pay qr');
+  return { buf, amount: q.amount };
 }
 
 // ---------- คูปองส่วนลด (ตามยอด + รายสินค้า) ----------

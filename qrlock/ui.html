@@ -9,7 +9,8 @@ button.x{background:#c33} .m{color:#c00;min-height:20px} #q svg{width:100%;max-w
 </style></head><body>
 <div id="inp"><div>รหัสประเภท (2 หลัก)</div><input id="code" maxlength="2" inputmode="numeric" autofocus>
 <div>ยอดเงิน (บาท)</div><input id="amount" inputmode="decimal"><div class="m" id="msg"></div>
-<div class="s">Enter = สร้าง QR · Esc = ปิด</div></div>
+<button id="pr" type="button">🧾 พิมพ์ QR ท้ายใบเสร็จ (ส่งของ)</button>
+<div class="s">Enter = สร้าง QR · Ctrl+Enter = พิมพ์ท้ายใบเสร็จบิลถัดไป · Esc = ปิด</div></div>
 <div id="wait" class="hide"><div id="q"></div><div id="amt"></div><div class="s" id="t"></div><div class="m" id="note"></div>
 <button id="ok">ยืนยันเอง (รับเงินแล้ว)</button><button id="no" class="x">ยกเลิก</button></div>
 <script src="vendor/qrcode.js"></script>
@@ -18,9 +19,13 @@ const $=id=>document.getElementById(id);let st=null,tm=null,force=false;
 function show(w){$('inp').className=w?'hide':'';$('wait').className=w?'':'hide'}
 async function go(){const r=await qrlock.submit($('code').value.trim(),$('amount').value.trim(),force);
  if(r&&r.warn){force=true;$('msg').textContent=r.warn+' — กด Enter อีกครั้งเพื่อยืนยัน'}else if(r&&r.error){force=false;$('msg').textContent=r.error}}
+async function armPrint(){const r=await qrlock.armPrint($('code').value.trim(),$('amount').value.trim(),force);
+ if(r&&r.warn){force=true;$('msg').textContent=r.warn+' — กดอีกครั้งเพื่อยืนยัน'}else if(r&&r.error){force=false;$('msg').textContent=r.error}
+ else if(r&&r.ok){force=false;$('msg').style.color='#070';$('msg').textContent='พร้อมแล้ว: บิลถัดไปจะมี QR ฿ '+r.amount+' ท้ายใบเสร็จ';setTimeout(()=>{$('msg').style.color='';qrlock.close()},1800)}}
+$('pr').onclick=armPrint;
 $('code').addEventListener('keydown',e=>{if(e.key==='Enter')$('amount').focus()});
 $('amount').addEventListener('input',()=>{force=false});
-document.addEventListener('keydown',e=>{if(e.key==='Escape')qrlock.close();else if(e.key==='Enter'&&e.target.id==='amount')go()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')qrlock.close();else if(e.key==='Enter'&&e.ctrlKey)armPrint();else if(e.key==='Enter'&&e.target.id==='amount')go()});
 $('ok').onclick=()=>qrlock.confirmManual();$('no').onclick=()=>qrlock.cancel();
 qrlock.onState(s=>{clearInterval(tm);
  if(s.mode==='input'){show(false);force=false;$('msg').textContent='';$('code').value='';$('amount').value='';$('code').focus();return}

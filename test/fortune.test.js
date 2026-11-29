@@ -170,3 +170,20 @@ console.log('fortune.test.js OK' + (original ? '' : ' (skipped HEAD compare)'));
   assert.strictEqual((svgs.match(/label:/g) || []).length, 22);
   assert.ok(!/#(?!000|fff|FFF)[0-9a-fA-F]{3,6}/.test(svgs), 'ภาพไพ่ต้องขาวดำล้วน');
 }
+
+// ---- QR โอนเงินท้ายใบเสร็จ: ใช้ครั้งเดียว หมดอายุเอง พิมพ์พลาดไม่ทำให้หาย ----
+{
+  const { createReceiptQr } = require('../fortune/receipt-qr');
+  let t = 1000;
+  const rq = createReceiptQr(() => t);
+  assert.strictEqual(rq.peek(), null);
+  assert.throws(() => rq.arm({ payload: '', amount: '1.00' }));
+  rq.arm({ payload: 'PAY', amount: '360.00', ttlMs: 5000 });
+  assert.strictEqual(rq.peek().amount, '360.00');
+  assert.strictEqual(rq.peek().amount, '360.00'); // peek ไม่ล้าง (พิมพ์พลาดแล้วลองใหม่ได้)
+  rq.clear();
+  assert.strictEqual(rq.peek(), null);
+  rq.arm({ payload: 'PAY', amount: '10.00', ttlMs: 5000 });
+  t += 5001;
+  assert.strictEqual(rq.peek(), null); // หมดอายุ ไม่ไปโผล่ในบิลคนอื่น
+}

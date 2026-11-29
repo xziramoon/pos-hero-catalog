@@ -13,6 +13,8 @@ const { createCartGate } = require('./cart-gate');
 const { createMatcher } = require('./matcher');
 const { runAutoType } = require('./autotype');
 const { createPhone, ADDR_RE, PKG_RE } = require('./phone');
+let receiptQr = null; // QR ท้ายใบเสร็จ (ใช้ร่วมกับโมดูลเซียมซี) — โหลดไม่ได้ = ปุ่มพิมพ์ท้ายใบเสร็จใช้ไม่ได้ แต่ QR ล็อกยอดปกติ
+try { receiptQr = require('../fortune/receipt-qr').shared; } catch (e) { console.warn('[qrlock] receipt-qr load failed:', e && e.message); }
 
 const DEFAULTS = { enabled: false, machineName: 'เครื่อง 1', bank: '', qrTemplate: '', shopName: '', expirySec: 180, warnAmountOver: 10000, hotkey: 'F9', transferCodes: ['02'], displayPort: 8080, autoType: { enabled: false, windowTitleContains: '', keys: [] },
   phone: { enabled: false, adbPath: '', address: '', payPackage: '', payHotkey: 'Ctrl+F10', displayHotkey: 'Ctrl+F11', autoDisplayOnQr: false } };
@@ -283,6 +285,20 @@ function registerIpc() {
       else resolve({ ok: true });
     });
   }));
+  // เตรียม QR โอนเงินไว้พิมพ์ท้ายใบเสร็จของบิลถัดไป (ไปส่งสินค้าแล้วลูกค้าขอโอน) — ไม่เปิดเซสชันรอเงิน/ไม่ขึ้นจอลูกค้า
+  ipcMain.handle('qrlock:arm-print', (_e, { code, amount, force } = {}) => {
+    if (!active) return { error: 'ปิดอยู่' };
+    if (!receiptQr) return { error: 'โมดูลเซียมซีไม่พร้อม พิมพ์ท้ายใบเสร็จไม่ได้' };
+    if (!/^\d{2}$/.test(String(code))) return { error: 'รหัสต้องเป็นตัวเลข 2 หลัก' };
+    if (!cfg.transferCodes.includes(String(code))) return { error: 'รหัส ' + code + ' ไม่ใช่เงินโอน' };
+    let amt;
+    try { amt = formatAmount(amount); } catch (e) { return { error: e.message }; }
+    if (!force && cfg.warnAmountOver && parseFloat(amt) > cfg.warnAmountOver) return { warn: 'ยอด ' + amt + ' เกินเพดาน ' + cfg.warnAmountOver };
+    let payload;
+    try { payload = buildQr(cfg.qrTemplate, amt); } catch (e) { return { error: e.message }; }
+    receiptQr.arm({ payload, amount: amt });
+    return { ok: true, amount: amt };
+  });
   ipcMain.handle('qrlock:submit', (_e, { code, amount, force } = {}) => {
     if (!active) return { error: 'ปิดอยู่' };
     if (!/^\d{2}$/.test(String(code))) return { error: 'รหัสต้องเป็นตัวเลข 2 หลัก' };
