@@ -4,13 +4,14 @@
 body{margin:0;padding:14px;font-family:system-ui,"Noto Sans Thai",sans-serif;background:#fff;color:#111;text-align:center}
 input{font-size:22px;width:100%;box-sizing:border-box;padding:8px;margin:4px 0 10px;text-align:center}
 button{font-size:16px;padding:8px 14px;margin:4px;border:0;border-radius:6px;background:#0a7;color:#fff}
-button.x{background:#c33} .m{color:#c00;min-height:20px} #q svg{width:100%;max-width:320px;height:auto}
+button.x{background:#c33} button.p{background:#36c} .m{color:#c00;min-height:20px} #q svg{width:100%;max-width:320px;height:auto}
 #amt{font-size:30px;font-weight:700} .hide{display:none} .s{color:#555}
 </style></head><body>
 <div id="inp"><div>รหัสประเภท (2 หลัก)</div><input id="code" maxlength="2" inputmode="numeric" autofocus>
 <div>ยอดเงิน (บาท)</div><input id="amount" inputmode="decimal"><div class="m" id="msg"></div>
-<button id="pr" type="button">🧾 พิมพ์ QR ท้ายใบเสร็จ (ส่งของ)</button>
-<div class="s">Enter = สร้าง QR · Ctrl+Enter = พิมพ์ท้ายใบเสร็จบิลถัดไป · Esc = ปิด</div></div>
+<button id="sh" type="button">📺 แสดงบนจอลูกค้า (Enter)</button>
+<button id="pr" type="button" class="p">🧾 พิมพ์ท้ายใบเสร็จ (Ctrl+Enter)</button>
+<div class="s">แสดงบนจอ = ลูกค้าสแกนที่จอ · พิมพ์ท้ายใบเสร็จ = ส่งของ/ลูกค้าไม่อยู่หน้าจอ (บิลถัดไป) · Esc = ปิด</div></div>
 <div id="wait" class="hide"><div id="q"></div><div id="amt"></div><div class="s" id="t"></div><div class="m" id="note"></div>
 <button id="ok">ยืนยันเอง (รับเงินแล้ว)</button><button id="no" class="x">ยกเลิก</button></div>
 <script src="vendor/qrcode.js"></script>
@@ -22,7 +23,7 @@ async function go(){const r=await qrlock.submit($('code').value.trim(),$('amount
 async function armPrint(){const r=await qrlock.armPrint($('code').value.trim(),$('amount').value.trim(),force);
  if(r&&r.warn){force=true;$('msg').textContent=r.warn+' — กดอีกครั้งเพื่อยืนยัน'}else if(r&&r.error){force=false;$('msg').textContent=r.error}
  else if(r&&r.ok){force=false;$('msg').style.color='#070';$('msg').textContent='พร้อมแล้ว: บิลถัดไปจะมี QR ฿ '+r.amount+' ท้ายใบเสร็จ';setTimeout(()=>{$('msg').style.color='';qrlock.close()},1800)}}
-$('pr').onclick=armPrint;
+$('pr').onclick=armPrint;$('sh').onclick=go;
 $('code').addEventListener('keydown',e=>{if(e.key==='Enter')$('amount').focus()});
 $('amount').addEventListener('input',()=>{force=false});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')qrlock.close();else if(e.key==='Enter'&&e.ctrlKey)armPrint();else if(e.key==='Enter'&&e.target.id==='amount')go()});
