@@ -17,7 +17,7 @@ let receiptQr = null; // QR ท้ายใบเสร็จ (ใช้ร่�
 try { receiptQr = require('../fortune/receipt-qr').shared; } catch (e) { console.warn('[qrlock] receipt-qr load failed:', e && e.message); }
 
 const DEFAULTS = { enabled: false, machineName: 'เครื่อง 1', bank: '', qrTemplate: '', shopName: '', expirySec: 180, warnAmountOver: 10000, hotkey: 'F9', transferCodes: ['02'], displayPort: 8080, autoType: { enabled: false, windowTitleContains: '', keys: [] },
-  phone: { enabled: false, adbPath: '', address: '', payPackage: '', payHotkey: 'Ctrl+F10', displayHotkey: 'Ctrl+F11', autoDisplayOnQr: false } };
+  phone: { enabled: false, adbPath: '', address: '', payPackage: '', payHotkey: 'Ctrl+F10', displayHotkey: 'Ctrl+F11', autoDisplayOnQr: false, paidBackToDisplay: false, paidSoundOnPhone: false } };
 const phoneCfg = () => ({ ...DEFAULTS.phone, ...(cfg.phone || {}) });
 let phone = null, phoneKeys = [];
 let ctx = null, cfg = { ...DEFAULTS }, win = null, server = null, sessions = null, timer = null, lastMsg = { type: 'idle' }, active = false;
@@ -98,7 +98,7 @@ function showWaiting(s) {
 function onSessionChange(s) {
   if (s.status === 'WAITING') return;
   if (!(s.status === 'PAID' && cfg.autoType && cfg.autoType.enabled)) log(s, false);
-  if (s.status === 'PAID' || s.status === 'PAID_MANUAL') send({ type: 'paid', amount: s.amount });
+  if (s.status === 'PAID' || s.status === 'PAID_MANUAL') { send({ type: 'paid', amount: s.amount }); phoneOnPaid(); }
   else if (s.status === 'EXPIRED') send({ type: 'expired' });
   else if (s.status === 'CANCELLED') { if (s.note !== 'replaced') send({ type: 'cancelled' }); }
   if (s.status === 'PAID' && cfg.autoType && cfg.autoType.enabled) {
@@ -135,6 +135,21 @@ async function phoneOpenDisplay() {
   if (!r.ok) notifyPhoneFail('กลับหน้าจอลูกค้า', r);
   return r;
 }
+// เงินเข้า → ให้มือถือคนขายส่งเสียง: (C) เล่นไฟล์เสียงบนมือถือผ่าน ADB แล้วกลับแอปรับเงิน  (B) ดึงมือถือกลับหน้าจอ display ที่มีเสียงกระดิ่ง+เสียงพูด
+// หน้า display โหลดใหม่จะได้ข้อความ 'paid' ล่าสุดจากเซิร์ฟเวอร์เอง (lastMsg) จึงดังได้แม้เปิดหน้าหลังเงินเข้า
+function phoneOnPaid() {
+  const p = phoneCfg();
+  if (!phone || !p.enabled || !(p.paidBackToDisplay || p.paidSoundOnPhone)) return;
+  (async () => {
+    if (p.paidSoundOnPhone) {
+      const r = await phone.playSound();
+      if (!r.ok) notifyPhoneFail('เล่นเสียงบนมือถือ', r);
+      await new Promise((res) => setTimeout(res, 2200));
+    }
+    if (p.paidBackToDisplay) await phoneOpenDisplay();
+    else if (p.paidSoundOnPhone && p.payPackage) await phone.openPay();
+  })().catch(() => {});
+}
 function registerPhoneKeys() {
   unregisterPhoneKeys();
   const p = phoneCfg();
@@ -157,7 +172,7 @@ function openPhone() {
 }
 async function savePhone(input) {
   const p = { ...phoneCfg(), ...(input || {}) };
-  p.enabled = !!p.enabled; p.autoDisplayOnQr = !!p.autoDisplayOnQr;
+  p.enabled = !!p.enabled; p.autoDisplayOnQr = !!p.autoDisplayOnQr; p.paidBackToDisplay = !!p.paidBackToDisplay; p.paidSoundOnPhone = !!p.paidSoundOnPhone;
   p.address = String(p.address || '').trim(); p.payPackage = String(p.payPackage || '').trim();
   p.payHotkey = String(p.payHotkey || '').trim(); p.displayHotkey = String(p.displayHotkey || '').trim();
   if (p.address && !ADDR_RE.test(p.address)) return { ok: false, error: 'ที่อยู่มือถือต้องเป็นรูปแบบ IP:พอร์ต' };
@@ -321,6 +336,7 @@ function registerIpc() {
   ipcMain.handle('qrlock:phone-pair', guard((a, c) => phone.pair(a, c)));
   ipcMain.handle('qrlock:phone-connect', guard((a) => phone.connect(a)));
   ipcMain.handle('qrlock:phone-apps', guard(() => phone.listApps()));
+  ipcMain.handle('qrlock:phone-test-sound', guard(() => phone.playSound()));
   ipcMain.handle('qrlock:phone-open-pay', guard(() => phone.openPay()));
   ipcMain.handle('qrlock:phone-open-display', guard(() => { const u = displayUrl(); return u ? phone.openDisplay(u) : { ok: false, error: 'ไม่พบ IP ของคอม' }; }));
   ipcMain.on('qrlock:confirm-manual', () => { if (active) sessions.confirmManual(); });

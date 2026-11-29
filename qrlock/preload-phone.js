@@ -8,5 +8,6 @@ contextBridge.exposeInMainWorld('qrlockPhone', {
   connect: (addr) => ipcRenderer.invoke('qrlock:phone-connect', addr),
   apps: () => ipcRenderer.invoke('qrlock:phone-apps'),
   openPay: () => ipcRenderer.invoke('qrlock:phone-open-pay'),
-  openDisplay: () => ipcRenderer.invoke('qrlock:phone-open-display')
+  openDisplay: () => ipcRenderer.invoke('qrlock:phone-open-display'),
+  testSound: () => ipcRenderer.invoke('qrlock:phone-test-sound')
 });

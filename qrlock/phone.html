@@ -38,17 +38,24 @@ button.g{background:#555} #m{min-height:20px;margin-top:8px;font-weight:600;whit
 <label>กลับหน้าจอลูกค้า</label><input id="hd" class="key" readonly placeholder="คลิกแล้วกดปุ่ม">
 <label><input type="checkbox" id="auto" style="width:auto"> เปิดหน้าจอลูกค้าบนมือถืออัตโนมัติเมื่อกดสร้าง QR (F9)</label>
 
+<h3>7) เสียงเมื่อเงินเข้า (มือถือคนขาย)</h3>
+<label><input type="checkbox" id="pbd" style="width:auto"> B: ดึงมือถือกลับหน้าจอ display เมื่อเงินเข้า (มีเสียงกระดิ่ง + พูด "เงินเข้าแล้วค่ะ")</label>
+<div class="h">ต้องแตะหน้าจอ display บนมือถือ 1 ครั้งไว้ก่อน มิฉะนั้นเบราว์เซอร์อาจไม่ยอมให้เสียงดัง · เสียงพูดต้องมีเสียงอ่านภาษาไทยในมือถือ</div>
+<label><input type="checkbox" id="psp" style="width:auto"> C: ส่งไฟล์เสียงกระดิ่งไปเล่นบนมือถือ แล้วกลับแอปรับเงิน</label>
+<div class="h">ใช้ตัวเล่นเสียงของเครื่อง จอจะสลับไปตัวเล่นชั่วครู่ ผลต่างกันตามรุ่น — กดทดสอบก่อน · ถ้าเปิดทั้ง B และ C จะเล่น C ก่อนแล้วค่อยเปิด display</div>
+<button class="g" id="ts">ทดสอบ: เล่นเสียงบนมือถือ (C)</button>
+
 <hr>
 <button id="sv">💾 บันทึก</button><button class="g" id="tp">ทดสอบ: เปิดแอปรับเงิน</button><button class="g" id="td">ทดสอบ: กลับหน้าจอลูกค้า</button>
 <div id="m"></div>
 <script>
 const $=id=>document.getElementById(id),P=window.qrlockPhone;
 const say=(t,ok)=>{$('m').className=ok===true?'ok':ok===false?'bad':'';$('m').textContent=t};
-function fields(){return{enabled:$('en').checked,address:$('ad').value.trim(),payPackage:$('pk').value,payHotkey:$('hp').value.trim(),displayHotkey:$('hd').value.trim(),autoDisplayOnQr:$('auto').checked}}
+function fields(){return{enabled:$('en').checked,address:$('ad').value.trim(),payPackage:$('pk').value,payHotkey:$('hp').value.trim(),displayHotkey:$('hd').value.trim(),autoDisplayOnQr:$('auto').checked,paidBackToDisplay:$('pbd').checked,paidSoundOnPhone:$('psp').checked}}
 async function refresh(){const s=await P.load();const c=s.cfg;
  $('adbSt').innerHTML=s.status.adb?'<span class="ok">พร้อมใช้ ✅</span>':'<span class="bad">ยังไม่มี adb</span>';
  $('devSt').textContent=s.status.devices.length?'อุปกรณ์ที่เห็น: '+s.status.devices.map(d=>d.id+' ('+d.state+')').join(', '):'ยังไม่เห็นมือถือที่เชื่อมอยู่';
- $('en').checked=!!c.enabled;$('ad').value=c.address||'';$('hp').value=c.payHotkey||'';$('hd').value=c.displayHotkey||'';$('auto').checked=!!c.autoDisplayOnQr;
+ $('en').checked=!!c.enabled;$('ad').value=c.address||'';$('hp').value=c.payHotkey||'';$('hd').value=c.displayHotkey||'';$('auto').checked=!!c.autoDisplayOnQr;$('pbd').checked=!!c.paidBackToDisplay;$('psp').checked=!!c.paidSoundOnPhone;
  if(c.payPackage){$('pk').innerHTML='<option value="'+c.payPackage+'">'+c.payPackage+'</option>'}}
 $('inst').onclick=async()=>{say('กำลังดาวน์โหลด...');try{const r=await P.install();say(r.ok?'ติดตั้ง adb แล้ว ✅':'ไม่สำเร็จ: '+r.error,r.ok);refresh()}catch(e){say('ไม่สำเร็จ: '+e.message,false)}};
 $('pair').onclick=async()=>{say('กำลังจับคู่...');const r=await P.pair($('pa').value.trim(),$('pc').value.trim());say(r.ok?'จับคู่แล้ว ✅ ต่อไปกรอกข้อ 4':'ไม่สำเร็จ: '+r.error,r.ok)};
@@ -56,6 +63,7 @@ $('con').onclick=async()=>{say('กำลังเชื่อมต่อ...');
 $('ld').onclick=async()=>{say('กำลังโหลด...');await P.save(fields());const r=await P.apps();if(!r.ok)return say('ไม่สำเร็จ: '+r.error,false);
  const cur=$('pk').value;$('pk').innerHTML='<option value="">— ยังไม่ได้เลือก —</option>'+r.apps.map(a=>'<option'+(a===cur?' selected':'')+'>'+a+'</option>').join('');say('พบ '+r.apps.length+' แอป เลือกแอปรับเงินแล้วกดบันทึก',true)};
 $('sv').onclick=async()=>{const r=await P.save(fields());say(r.ok?(r.warn?'⚠️ '+r.warn:'บันทึกแล้ว ✅'):'ไม่สำเร็จ: '+r.error,r.ok&&!r.warn)};
+$('ts').onclick=async()=>{await P.save(fields());say('กำลังส่งเสียงไปมือถือ...');const r=await P.testSound();say(r.ok?'ส่งคำสั่งแล้ว ✅ ฟังที่มือถือ (ถ้าไม่ดัง ลองเพิ่มเสียงมือถือ หรือใช้ทาง B)':'ไม่สำเร็จ: '+r.error,r.ok)};
 $('tp').onclick=async()=>{await P.save(fields());const r=await P.openPay();say(r.ok?'ส่งคำสั่งแล้ว ✅ ดูที่มือถือ':'ไม่สำเร็จ: '+r.error,r.ok)};
 $('td').onclick=async()=>{await P.save(fields());const r=await P.openDisplay();say(r.ok?'ส่งคำสั่งแล้ว ✅ ดูที่มือถือ':'ไม่สำเร็จ: '+r.error,r.ok)};
 // จับปุ่มที่กด → รูปแบบ accelerator ของ Electron (Ctrl+F10, Alt+Q ...)
