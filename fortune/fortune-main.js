@@ -185,6 +185,7 @@ async function handleBatch(evts) {
 // QR โอนเงินที่แคชเชียร์เตรียมไว้ (ถ้ามี/ไม่หมดอายุ) → { buf, amount } ยังไม่ล้าง: ล้างหลังส่งเครื่องพิมพ์สำเร็จเท่านั้น
 async function payQrPart() {
   const q = receiptQr && receiptQr.peek();
+  log(`# pay qr: ${q ? 'armed ' + q.amount : (receiptQr ? 'none armed' : 'module not loaded')}`);
   if (!q) return null;
   const buf = await withTimeout(slipRenderer.renderPayQr({ payload: q.payload, amount: q.amount }, ctx.buildRaster), 10000, 'render pay qr');
   return { buf, amount: q.amount };

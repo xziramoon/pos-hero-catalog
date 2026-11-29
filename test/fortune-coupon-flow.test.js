@@ -14,6 +14,7 @@ const endsWithCut = (b) => b.subarray(b.length - CUT.length).equals(CUT);
 
 // ---- ของปลอม ----
 const sent = [];
+let lastPayQr = null, failPayQr = false;
 let failFirstSend = false, sendCalls = 0, failCoupon = false, lastCoupon = null;
 cp.execFile = (file, args, opts, cb) => {
   sendCalls++;
@@ -25,6 +26,7 @@ cp.spawn = () => { const c = new EventEmitter(); c.stdout = new EventEmitter(); 
 const fakeRenderer = {
   renderAll: async () => new Array(100).fill(Buffer.from('SLP')),
   renderSingle: async () => Buffer.from('SLP'),
+  renderPayQr: async (c) => { lastPayQr = c; if (failPayQr) throw new Error('qrboom'); return Buffer.from('PQR'); },
   renderCoupon: async (c) => { lastCoupon = c; if (failCoupon) throw new Error('boom'); return Buffer.from('CPN'); },
   closeAll() {}
 };
@@ -98,6 +100,29 @@ const run = async (name, fn) => { await fn(); n++; console.log('PASS ' + name); 
     assert.strictEqual(lastCoupon.raw, rec[0].code);
     assert.ok(/^SH[A-Z2-9]{6}$/.test(lastCoupon.raw), lastCoupon.raw);
     assert.strictEqual(lastCoupon.code, 'SH-' + lastCoupon.raw.slice(2));
+  });
+  await run('pay QR armed → printed after slip, before ONE cut, then cleared (one-shot)', async () => {
+    const rq = require('../fortune/receipt-qr').shared;
+    setup(); rq.arm({ payload: 'PAYLOAD1', amount: '360.00' }); await batch(['document']);
+    assert.strictEqual(sent.length, 1);
+    const b = sent[0], txt = b.toString('latin1');
+    assert.ok(txt.indexOf('SLP') !== -1 && txt.indexOf('PQR') > txt.indexOf('SLP'), 'QR after slip');
+    assert.strictEqual(lastPayQr.payload, 'PAYLOAD1'); assert.strictEqual(lastPayQr.amount, '360.00');
+    assert.strictEqual(countCuts(b), 1); assert.ok(endsWithCut(b));
+    assert.strictEqual(rq.peek(), null, 'cleared after print');
+    sent.length = 0; await batch(['document']);
+    assert.ok(sent[0].indexOf('PQR') === -1, 'next bill has no QR');
+  });
+  await run('pay QR render fails → slip+cut still printed, QR stays armed for retry', async () => {
+    const rq = require('../fortune/receipt-qr').shared;
+    setup(); failPayQr = true; rq.arm({ payload: 'P2', amount: '10.00' }); await batch(['document']); failPayQr = false;
+    assert.strictEqual(countCuts(sent[0]), 1); assert.ok(sent[0].indexOf('PQR') === -1);
+    assert.ok(rq.peek(), 'still armed'); rq.clear();
+  });
+  await run('pay QR with mode on but outside date range → cut path still attaches QR', async () => {
+    const rq = require('../fortune/receipt-qr').shared;
+    setup({ startDate: '2000-01-01', endDate: '2000-01-02' }); rq.arm({ payload: 'P3', amount: '5.00' }); await batch(['document']);
+    assert.ok(sent[0].indexOf('PQR') !== -1); assert.strictEqual(countCuts(sent[0]), 1); assert.ok(endsWithCut(sent[0])); rq.clear();
   });
   await run('two receipts in one batch → two slips, ONE coupon, one cut', async () => {
     setup(); fm._getPending().set('600'); await batch(['document', 'document']);
