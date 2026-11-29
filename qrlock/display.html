@@ -373,7 +373,22 @@ function render(m){clearInterval(timer);bg(false);v.className='';if(m.shopName)S
  else if(m.type==='pay'){var rc=(m.cash>0)?m.cash:null;showNew({screen:'pay',terminal:m.machine||'',pay:{due:m.due,received:rc,change:rc==null?null:(m.change||0)}})}
  else if(m.type==='thanks'){showNew({screen:'thanks',terminal:m.machine||'',thanks:{change:m.change||0}});timer=setTimeout(function(){render({type:'idle'})},9000)}
  else showNew({screen:'welcome',terminal:m.machine||''})}
-function beep(){try{var a=new (window.AudioContext||window.webkitAudioContext)(),o=a.createOscillator();o.connect(a.destination);o.frequency.value=880;o.start();o.stop(a.currentTime+.25)}catch(e){}}
+// เสียงเงินเข้า: กระดิ่งไล่ขึ้น 3 โน้ต (ติ๊ง-ติ๊ง-ติ๊งงง) แล้วค่อยๆ จาง — ใช้ AudioContext ตัวเดียว ปลดล็อกตอนแตะจอครั้งแรก
+var AC=null;
+function audioCtx(){try{if(!AC){var C=window.AudioContext||window.webkitAudioContext;if(C)AC=new C()}return AC}catch(e){return null}}
+function unlockAudio(){var a=audioCtx();if(a&&a.state==='suspended'){try{a.resume()}catch(e){}}}
+['pointerdown','touchstart','click','keydown'].forEach(function(ev){document.addEventListener(ev,unlockAudio,{passive:true})});
+function bell(a,freq,t0,dur,vol){
+ [[1,1],[2.76,.28],[5.4,.1]].forEach(function(p){var o=a.createOscillator(),g=a.createGain();o.type='sine';o.frequency.value=freq*p[0];
+  g.gain.setValueAtTime(0.0001,t0);g.gain.exponentialRampToValueAtTime(vol*p[1],t0+.012);g.gain.exponentialRampToValueAtTime(0.0001,t0+dur);
+  o.connect(g);g.connect(a.destination);o.start(t0);o.stop(t0+dur+.05)})}
+function beep(){try{var a=audioCtx();if(!a)return;if(a.state==='suspended')a.resume();var t=a.currentTime+.03;
+ bell(a,784,t,.45,.3);bell(a,1319,t+.15,.9,.35);setTimeout(speak,650)}catch(e){}}
+// พูด "เงินเข้าแล้วค่ะ" ด้วยเสียงไทยของเครื่อง (เลือกเสียงผู้หญิงถ้ามี) — ถ้าเครื่องไม่มีเสียงไทยจะเหลือแค่เสียงกระดิ่ง
+function thVoice(){try{var vs=speechSynthesis.getVoices().filter(function(v){return /^th/i.test(v.lang)});
+ return vs.filter(function(v){return /premwadee|achara|female|หญิง|google/i.test(v.name)})[0]||vs[0]||null}catch(e){return null}}
+try{speechSynthesis.onvoiceschanged=function(){}}catch(e){}
+function speak(){try{if(!window.speechSynthesis)return;var u=new SpeechSynthesisUtterance('เงินเข้าแล้วค่ะ');u.lang='th-TH';var v=thVoice();if(v)u.voice=v;u.rate=.95;u.pitch=1.1;u.volume=1;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
 function connect(){clearTimeout(retry);if(ws){ws.onopen=ws.onmessage=ws.onclose=ws.onerror=null;try{ws.close()}catch(e){}}
  ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');lastRx=Date.now();var me=ws;
  me.onopen=function(){lastRx=Date.now();st.style.display='none'};
