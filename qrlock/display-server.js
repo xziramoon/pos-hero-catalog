@@ -13,12 +13,60 @@ function frame(text) {
   return Buffer.concat([h, p]);
 }
 
-function createDisplayServer({ port = 8080, heartbeatMs = 10000, getLastMessage = () => ({ type: 'idle' }), assetsDir = __dirname } = {}) {
+// โฆษณาบนจอลูกค้า: ไฟล์อยู่ในโฟลเดอร์ adsDir (userData/ads) เจ้าของร้านแค่หย่อนไฟล์ ไม่มี ads.json ก็แสดงทุกไฟล์ในโฟลเดอร์
+const AD_TYPES = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.mp4': 'video/mp4', '.webm': 'video/webm' };
+const AD_MAX_ITEMS = 50;
+
+// ชื่อไฟล์ต้องเป็นชื่อล้วน (ห้าม / \ .. และต้องเป็นนามสกุลที่อนุญาต) กัน path traversal
+function adName(n) {
+  if (typeof n !== 'string' || !n || n.length > 200 || /[\\/\u0000]/.test(n) || n.startsWith('.')) return null;
+  return AD_TYPES[path.extname(n).toLowerCase()] ? n : null;
+}
+
+function readAdsManifest(adsDir) {
+  if (!adsDir) return { items: [] };
+  let items = null;
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(adsDir, 'ads.json'), 'utf8'));
+    if (j && Array.isArray(j.items)) items = j.items.filter((a) => a && adName(a.file)).slice(0, AD_MAX_ITEMS);
+  } catch (e) { /* ไม่มี/อ่านไม่ได้ → ใช้รายชื่อไฟล์ในโฟลเดอร์ */ }
+  if (!items) {
+    try { items = fs.readdirSync(adsDir).filter((f) => adName(f)).sort().slice(0, AD_MAX_ITEMS).map((file) => ({ file })); } catch (e) { items = []; }
+  }
+  return { items };
+}
+
+function serveAd(adsDir, name, req, res) {
+  const ok = adsDir && adName(name);
+  const file = ok ? path.join(adsDir, name) : null;
+  fs.stat(file || '', (err, st) => {
+    if (!ok || err || !st.isFile()) { res.writeHead(404); return res.end('not found'); }
+    const type = AD_TYPES[path.extname(name).toLowerCase()];
+    const base = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache' };
+    let start = 0, end = st.size - 1, code = 200;
+    const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+    if (m && (m[1] || m[2])) { // วิดีโอบน iPad/Safari ต้องรองรับ Range
+      if (m[1]) { start = Number(m[1]); if (m[2]) end = Math.min(end, Number(m[2])); } else { start = Math.max(0, st.size - Number(m[2])); }
+      if (start > end || start >= st.size) { res.writeHead(416, { 'Content-Range': 'bytes */' + st.size }); return res.end(); }
+      code = 206; base['Content-Range'] = 'bytes ' + start + '-' + end + '/' + st.size;
+    }
+    base['Content-Length'] = end - start + 1;
+    res.writeHead(code, base);
+    if (req.method === 'HEAD') return res.end();
+    const rs = fs.createReadStream(file, { start, end });
+    rs.on('error', () => res.destroy());
+    rs.pipe(res);
+  });
+}
+
+function createDisplayServer({ port = 8080, heartbeatMs = 10000, getLastMessage = () => ({ type: 'idle' }), assetsDir = __dirname, adsDir = null } = {}) {
   const clients = new Set();
   let hb = null;
   const files = { '/display': ['display.html', 'text/html; charset=utf-8'], '/qrcode.js': ['vendor/qrcode.js', 'application/javascript'], '/assets/risu-sheet.jpg': ['assets/risu-sheet.jpg', 'image/jpeg'] };
   const server = http.createServer((req, res) => {
     const url = (req.url || '').split('?')[0];
+    if (url === '/ads.json') { res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify(readAdsManifest(adsDir))); }
+    if (url.startsWith('/ads/')) { let n = null; try { n = decodeURIComponent(url.slice(5)); } catch (e) { /* ชื่อเสีย */ } return serveAd(adsDir, n, req, res); }
     const f = files[url] || (url === '/' ? files['/display'] : null);
     if (!f) { res.writeHead(404); return res.end('not found'); }
     fs.readFile(path.join(assetsDir, f[0]), (err, buf) => {
@@ -57,4 +105,4 @@ function createDisplayServer({ port = 8080, heartbeatMs = 10000, getLastMessage 
     clientCount: () => clients.size
   };
 }
-module.exports = { createDisplayServer, frame };
+module.exports = { createDisplayServer, frame, adName, readAdsManifest };
