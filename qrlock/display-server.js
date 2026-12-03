@@ -16,6 +16,7 @@ function frame(text) {
 // โฆษณาบนจอลูกค้า: ไฟล์อยู่ในโฟลเดอร์ adsDir (userData/ads) เจ้าของร้านแค่หย่อนไฟล์ ไม่มี ads.json ก็แสดงทุกไฟล์ในโฟลเดอร์
 const AD_TYPES = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.mp4': 'video/mp4', '.webm': 'video/webm' };
 const AD_MAX_ITEMS = 50;
+const RISU_CLIPS = ['welcome', 'thanks', 'paid', 'qr', 'expired'].map((n) => '/assets/risu-' + n + '.mp4');
 
 // ชื่อไฟล์ต้องเป็นชื่อล้วน (ห้าม / \ .. และต้องเป็นนามสกุลที่อนุญาต) กัน path traversal
 function adName(n) {
@@ -38,11 +39,14 @@ function readAdsManifest(adsDir) {
 
 function serveAd(adsDir, name, req, res) {
   const ok = adsDir && adName(name);
-  const file = ok ? path.join(adsDir, name) : null;
+  serveRange(ok ? path.join(adsDir, name) : null, ok ? AD_TYPES[path.extname(name).toLowerCase()] : null, 'no-cache', req, res);
+}
+
+// ส่งไฟล์แบบรองรับ Range (วิดีโอบน iPad/Safari ต้องใช้) — file=null → 404
+function serveRange(file, type, cache, req, res) {
   fs.stat(file || '', (err, st) => {
-    if (!ok || err || !st.isFile()) { res.writeHead(404); return res.end('not found'); }
-    const type = AD_TYPES[path.extname(name).toLowerCase()];
-    const base = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache' };
+    if (!file || err || !st.isFile()) { res.writeHead(404); return res.end('not found'); }
+    const base = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': cache };
     let start = 0, end = st.size - 1, code = 200;
     const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
     if (m && (m[1] || m[2])) { // วิดีโอบน iPad/Safari ต้องรองรับ Range
@@ -67,6 +71,8 @@ function createDisplayServer({ port = 8080, heartbeatMs = 10000, getLastMessage 
     const url = (req.url || '').split('?')[0];
     if (url === '/ads.json') { res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify(readAdsManifest(adsDir))); }
     if (url.startsWith('/ads/')) { let n = null; try { n = decodeURIComponent(url.slice(5)); } catch (e) { /* ชื่อเสีย */ } return serveAd(adsDir, n, req, res); }
+    // คลิปมาสคอตเคลื่อนไหว (ชื่อตายตัว ไม่รับชื่อจากผู้ใช้) — แคช 1 ชม. ไม่ต้องโหลดใหม่ทุกครั้งที่เปลี่ยนหน้า
+    if (RISU_CLIPS.includes(url)) return serveRange(path.join(assetsDir, url.slice(1)), 'video/mp4', 'max-age=3600', req, res);
     const f = files[url] || (url === '/' ? files['/display'] : null);
     if (!f) { res.writeHead(404); return res.end('not found'); }
     fs.readFile(path.join(assetsDir, f[0]), (err, buf) => {
