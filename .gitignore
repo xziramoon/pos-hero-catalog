@@ -6,3 +6,8 @@ dist/
 # generated synthetic test photos / dev outputs
 test/fixtures/synthetic/
 test/fixtures/out/
+
+# แอปจอลูกค้า Android
+display-app/.gradle/
+display-app/**/build/
+display-app/local.properties
