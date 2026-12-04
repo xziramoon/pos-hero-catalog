@@ -18,13 +18,15 @@ assert.ok(start >= 0 && end > start, 'ADS module not found');
 const timers = [];
 const ctx = vm.createContext({
   fetch: () => Promise.resolve({ json: () => Promise.resolve({ items: [
-    { file: 'a.jpg', seconds: 5, screens: ['idle'] },
-    { file: 'b.mp4', seconds: 7, screens: ['idle', 'items'] },
+    { file: 'a.jpg', seconds: 5, screens: ['idle'], sound: true },          // รูป → sound ต้องเป็น false
+    { file: 'b.mp4', seconds: 7, screens: ['idle', 'items'], sound: 'true' }, // ข้อความ "true" ก็นับ
+    { file: 'tt.mp4', screens: ['idle'] },                                    // ไม่ตั้ง seconds → เล่นจนจบคลิป (auto)
+    { file: 'p.png', screens: ['items'] },
     { file: 'c.png', screens: ['thanks'] }, // หน้าขอบคุณไม่มีโฆษณาแล้ว → ต้องถูกตัดทิ้ง
   ] }) }),
   setInterval: () => 0, setTimeout: (f) => { timers.push(f); return timers.length; }, clearTimeout: () => {},
   requestAnimationFrame: () => {}, Image: function () {},
-  document: { querySelectorAll: () => [], createElement: () => ({ setAttribute() {}, classList: { add() {} } }) },
+  document: { querySelectorAll: () => [], createElement: () => ({ setAttribute() {}, addEventListener() {}, classList: { add() {}, toggle() {} } }) },
 });
 vm.runInContext(main.slice(start, end) + '\nthis.ADS = ADS;', ctx);
 const ADS = ctx.ADS;
@@ -39,7 +41,16 @@ const ADS = ctx.ADS;
   assert.strictEqual(ADS.has('idle'), true);
   assert.strictEqual(ADS.has('items'), true);
   assert.strictEqual(ADS.has('thanks'), false);
-  assert.strictEqual(ADS.cycleMs('idle'), 12000);
+  assert.deepStrictEqual(ADS.peek('items').map((a) => a.file), ['p.png']); // หน้าตะกร้าเฉพาะภาพ วิดีโอถูกตัด
+  const byFile = Object.fromEntries(ADS.peek('idle').map((a) => [a.file, a]));
+  assert.strictEqual(byFile['a.jpg'].sound, false);
+  assert.strictEqual(byFile['b.mp4'].sound, true);
+  assert.strictEqual(byFile['tt.mp4'].sound, false);
+  assert.strictEqual(byFile['tt.mp4'].auto, true);
+  assert.strictEqual(byFile['b.mp4'].auto, false);
+  assert.strictEqual(ADS.cycleMs('idle'), (5 + 7 + 15) * 1000); // tt.mp4 ยังไม่รู้ความยาว → 15 วิ
+  byFile['tt.mp4'].dur = 9.5;                                     // รู้ความยาวจริงแล้ว
+  assert.strictEqual(ADS.cycleMs('idle'), (5 + 7 + 9.5) * 1000);
   ADS.mount({ querySelectorAll: () => [] });
   console.log('display-page-script: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

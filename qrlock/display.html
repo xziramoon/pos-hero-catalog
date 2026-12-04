@@ -239,11 +239,12 @@ var ADS=(function(){
 var DEF=['idle','items'],list=[],sig='',liveSig='',st={},tm={},onChange=null; // หน้าขอบคุณไม่มีโฆษณา (ริสุซังขอบคุณตัวใหญ่)
 function norm(a){
   if(!a||typeof a.file!=='string'||/[\\\/]/.test(a.file)||a.file.charAt(0)==='.')return null;
-  var vid=/\.(mp4|webm)$/i.test(a.file),sec=Number(a.seconds);
-  if(!(sec>=3&&sec<=300))sec=vid?15:10;
+  var vid=/\.(mp4|webm)$/i.test(a.file),sec=Number(a.seconds),auto=false;
+  if(!(sec>=3&&sec<=300)){auto=vid;sec=vid?15:10}
+  /* auto = วิดีโอที่ไม่ตั้ง seconds → เล่นจนจบคลิปแล้วค่อยเปลี่ยน (15 วิ = ค่าสำรองก่อนรู้ความยาว) */
   var scr=Array.isArray(a.screens)&&a.screens.length?a.screens.filter(function(s){return DEF.indexOf(s)>=0}):DEF;
   var h=/^(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})$/.exec(a.hours||'');
-  return {file:a.file,video:vid,sec:sec,screens:scr,start:a.start?Date.parse(a.start):NaN,end:a.end?Date.parse(a.end):NaN,
+  return {file:a.file,video:vid,sec:sec,auto:auto,sound:vid&&(a.sound===true||a.sound==='true'),screens:scr,start:a.start?Date.parse(a.start):NaN,end:a.end?Date.parse(a.end):NaN,
     h1:h?(+h[1])*60+(+h[2]):-1,h2:h?(+h[3])*60+(+h[4]):-1};
 }
 function live(a,now){
@@ -253,7 +254,8 @@ function live(a,now){
   if(a.h1>=0){var m=now.getHours()*60+now.getMinutes();return a.h1<=a.h2?(m>=a.h1&&m<a.h2):(m>=a.h1||m<a.h2)}
   return true;
 }
-function eligible(screen){var n=new Date();return list.filter(function(a){return a.screens.indexOf(screen)>=0&&live(a,n)})}
+/* หน้าตะกร้าแสดงเฉพาะภาพ (วิดีโอแย่งสายตาตอนคิดเงิน) */
+function eligible(screen){var n=new Date();return list.filter(function(a){return a.screens.indexOf(screen)>=0&&live(a,n)&&!(screen==='items'&&a.video)})}
 function has(screen){return eligible(screen).length>0}
 function url(a){return '/ads/'+encodeURIComponent(a.file)}
 function slots(screen){return [].slice.call(document.querySelectorAll('.adslot[data-screen="'+screen+'"]'))}
@@ -305,13 +307,21 @@ function check(){ // เปลี่ยนชุดที่แสดงได�
 function load(){
   try{fetch('/ads.json',{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){
     var n=((j&&j.items)||[]).map(norm).filter(Boolean),s=JSON.stringify(n);
-    if(s!==sig){sig=s;list=n;st={}}
+    if(s!==sig){sig=s;list=n;st={};probe(n)}
     check();
   }).catch(function(){})}catch(e){}
 }
+/* อ่านความยาว+แนวตั้งของวิดีโอล่วงหน้า: dur ใช้คำนวณรอบโฆษณา, portrait ใช้จัดแบบ A ไม่ให้กระพริบ */
+function probe(items){
+  items.forEach(function(a){if(!a.video)return;try{
+    var v=document.createElement('video');v.preload='metadata';v.muted=true;
+    v.onloadedmetadata=function(){if(v.duration>0&&isFinite(v.duration))a.dur=v.duration;a.portrait=v.videoHeight>v.videoWidth;v.removeAttribute('src');try{v.load()}catch(e){}};
+    v.src=url(a);
+  }catch(e){}});
+}
 function start(cb){onChange=cb;load();setInterval(load,60000);setInterval(check,30000)}
-function cycleMs(screen){return eligible(screen).reduce(function(t,a){return t+a.sec},0)*1000}
-return {has:has,mount:mount,start:start,cycleMs:cycleMs};
+function cycleMs(screen){return eligible(screen).reduce(function(t,a){return t+(a.auto?(a.dur||15):a.sec)},0)*1000}
+return {has:has,mount:mount,start:start,cycleMs:cycleMs,peek:eligible};
 })();
 var NEW=(function(){
 const RISU = {
