@@ -11,6 +11,10 @@ const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m
 assert.ok(scripts.length >= 1, 'no inline script found');
 for (const code of scripts) new vm.Script(code, { filename: 'display.html' }); // syntax error = throw
 
+// เปิดในแอปจอลูกค้า (UA มี PosHeroDisplay/) → ไม่ขึ้นป้าย "แตะหน้าจอ"; แอปถาม window.posDisplayIdle() ก่อนอัปเดตตัวเอง
+assert.ok(html.includes('PosHeroDisplay'), 'page must detect the display app user agent');
+assert.ok(/window\.posDisplayIdle\s*=/.test(html), 'page must expose window.posDisplayIdle for the app updater');
+
 const main = scripts[scripts.length - 1];
 const start = main.indexOf('var ADS=(function(){');
 const end = main.indexOf('var NEW=(function(){');

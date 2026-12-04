@@ -593,6 +593,8 @@ matchMedia('(orientation: landscape)').addEventListener('change', () => current 
 let rsz = null;
 addEventListener('resize', () => { clearTimeout(rsz); rsz = setTimeout(() => { if (!current) return; if (current.screen === 'items') draw(current); else fitAll(document.getElementById('app')); }, 150); });
 try { if (document.fonts) document.fonts.ready.then(() => { if (!current) return; if (current.screen === 'items') draw(current); else fitAll(document.getElementById('app')); }); } catch (e) { /* ignore */ }
+/* แอปจอลูกค้า (Android) ถามก่อนอัปเดตตัวเอง: true = จอว่าง (ไม่มีบิล/QR/ขอบคุณค้าง) */
+window.posDisplayIdle = function(){ const v = document.getElementById('v'); return !(v && v.className) && (!current || current.screen === 'welcome'); };
 return { render: render, reset: function(){ current = null; }, refresh: function(){ if (current) draw(current); } };
 })();
 function showNew(d){document.body.classList.add('nw');d.shopName=shopParts();NEW.render(d)}
@@ -648,6 +650,8 @@ setInterval(check,5000);document.addEventListener('visibilitychange',function(){
 window.addEventListener('focus',check);window.addEventListener('online',check);window.addEventListener('pageshow',check);
 // กันจอดับ 2 ชั้น: (1) Screen Wake Lock (ใช้ได้เฉพาะ https) (2) วิดีโอเล่นวนซ่อนไว้ — ใช้ได้บน http ธรรมดา ต้องแตะหน้าจอ 1 ครั้งหลังเปิดหน้า
 var awOn=false,aw=document.getElementById('aw'),nv=document.getElementById('nv');
+/* เปิดในแอปจอลูกค้า: แอปกันจอดับเอง → ไม่ต้องขึ้นป้าย "แตะหน้าจอ" */
+if(/PosHeroDisplay\//.test(navigator.userAgent)){aw.remove();aw={style:{}}}
 function nvStart(){if(awOn)return;try{var c=document.createElement('canvas');c.width=c.height=16;var x=c.getContext('2d'),n=0;setInterval(function(){x.fillStyle=(n++%2)?'#111':'#222';x.fillRect(0,0,16,16)},500);
  nv.srcObject=c.captureStream(2);var p=nv.play();if(p&&p.then)p.then(function(){awOn=true;aw.style.display='none'},function(){aw.style.display='block'});else{awOn=true;aw.style.display='none'}}catch(e){aw.style.display='block'}}
 function wake(){try{navigator.wakeLock.request('screen').then(function(l){wl=l;l.addEventListener('release',function(){wl=null})},function(){})}catch(e){}
