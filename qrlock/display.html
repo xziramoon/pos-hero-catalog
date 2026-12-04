@@ -229,6 +229,15 @@ body.nw #app{display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns
 #app .tot{display:flex;justify-content:space-between;align-items:center}
 #app .tot .top{flex-direction:column;align-items:flex-start;gap:calc(2 * var(--u))}
 }
+/* คลิป/รูปแนวตั้งตอนจอว่าง (แบบ A): ริสุซัง+ชื่อร้านซ้าย ชิ้นแนวตั้งขวาสูง 92% ของจอ */
+#app .idle-hero{display:none}
+@media (orientation: landscape) and (min-width:900px){
+#app .s-hero.has-ad.portrait{display:flex;align-items:center;justify-content:center;gap:calc(40 * var(--u));padding:calc(20 * var(--u))}
+#app .s-hero.has-ad.portrait .adslot.full{position:relative;inset:auto;height:92vh;width:auto;aspect-ratio:9/16;flex:none;border:calc(4 * var(--u)) solid var(--gold);border-radius:calc(18 * var(--u));box-shadow:0 0 0 calc(2 * var(--u)) var(--gold-dark)}
+#app .s-hero.has-ad.portrait .idle-hero{display:flex;flex-direction:column;align-items:center;gap:calc(16 * var(--u))}
+#app .s-hero.has-ad.portrait .idle-hero .hero-txt{text-align:center}
+#app .s-hero.has-ad.portrait .idle-badge{display:none}
+}
 </style></head><body>
 <video id="nv" muted playsinline loop></video><div id="aw">แตะหน้าจอ 1 ครั้ง เพื่อกันจอดับ (ให้รับ QR ได้ตลอด)</div><div id="st">⚠ ไม่ได้เชื่อมต่อ</div><div id="v"></div><div id="app"></div>
 <script src="/qrcode.js"></script>
@@ -260,21 +269,43 @@ function has(screen){return eligible(screen).length>0}
 function url(a){return '/ads/'+encodeURIComponent(a.file)}
 function slots(screen){return [].slice.call(document.querySelectorAll('.adslot[data-screen="'+screen+'"]'))}
 function pick(screen){var e=eligible(screen);if(!e.length)return null;var s=st[screen]||(st[screen]={i:0});return e[s.i%e.length]}
+/* ช่องเต็มจอ (idle) + ชิ้นแนวตั้ง → class portrait บนช่องและ section = จัดแบบ A (ริสุซังซ้าย คลิปขวา) */
+function orient(el,p){
+  if(!el.classList.contains('full'))return;
+  el.classList.toggle('portrait',!!p);
+  var sec=el.closest?el.closest('.s-hero'):null;if(sec)sec.classList.toggle('portrait',!!p);
+}
 function paint(el,a,fade){
-  var n=document.createElement(a.video?'video':'img');
+  var screen=el.getAttribute('data-screen'),n=document.createElement(a.video?'video':'img');
+  var loud=a.video&&a.sound&&screen==='idle'; // เสียงดังเฉพาะหน้าจอว่าง
+  var mine=function(){return n.isConnected&&el.lastChild===n};
   n.className='ad';
-  if(a.video){n.muted=true;n.loop=true;n.autoplay=true;n.playsInline=true;n.setAttribute('playsinline','');n.setAttribute('muted','')}
-  else n.alt='';
+  if(a.video){
+    n.muted=!loud;n.loop=!a.auto;n.autoplay=true;n.playsInline=true;n.setAttribute('playsinline','');if(!loud)n.setAttribute('muted','');
+    if(a.auto){
+      n.addEventListener('ended',function(){if(mine())step(screen)});
+      n.addEventListener('error',function(){setTimeout(function(){if(mine())step(screen)},eligible(screen).length>1?1000:15000)});
+    }
+    n.addEventListener('loadedmetadata',function(){a.portrait=n.videoHeight>n.videoWidth;if(mine())orient(el,a.portrait)});
+  }else{
+    n.alt='';
+    n.addEventListener('load',function(){a.portrait=n.naturalHeight>n.naturalWidth;if(mine())orient(el,a.portrait)});
+  }
   n.src=url(a);
   el.appendChild(n);
-  if(a.video){try{var p=n.play();if(p&&p.catch)p.catch(function(){})}catch(e){}}
+  orient(el,a.portrait);
+  if(a.video){try{var p=n.play();if(p&&p.catch)p.catch(function(){
+    if(n.muted)return; // เบราว์เซอร์ไม่ยอมให้มีเสียง (ยังไม่มีใครแตะจอ) → เล่นต่อแบบเงียบ
+    n.muted=true;try{var q=n.play();if(q&&q.catch)q.catch(function(){})}catch(e){}
+  })}catch(e){}}
   var olds=[].slice.call(el.querySelectorAll('.ad')).filter(function(x){return x!==n});
   if(!fade){n.style.transition='none';n.classList.add('on');olds.forEach(function(x){x.remove()});return}
   requestAnimationFrame(function(){requestAnimationFrame(function(){n.classList.add('on')})});
   setTimeout(function(){olds.forEach(function(x){x.remove()})},800);
 }
 function schedule(screen,a){
-  clearTimeout(tm[screen]);tm[screen]=setTimeout(function(){step(screen)},a.sec*1000);
+  var ms=a.auto?((a.dur||300)+2)*1000:a.sec*1000; // auto: เปลี่ยนเมื่อคลิปจบ ตัวนี้แค่กันค้าง
+  clearTimeout(tm[screen]);tm[screen]=setTimeout(function(){step(screen)},ms);
   var e=eligible(screen),s=st[screen];
   if(s&&e.length>1){var nx=e[(s.i+1)%e.length];if(!nx.video)new Image().src=url(nx)}
 }
@@ -378,6 +409,8 @@ function header(d, dark = false) {
 function idleAd(d) {
   return `<section class="screen s-hero has-ad">
     ${d.terminal ? `<div class="term float">${esc(d.terminal)}</div>` : ''}
+    <div class="idle-hero"><div class="stage">${medal(170, RV ? risuVid('welcome', 'wave') : risuImg('wave', 'ริสุซัง', 'wave'))}</div>
+      <div class="hero-txt"><div class="h">ยินดีต้อนรับค่ะ</div><div class="s1">${esc((d.shopName || []).join(' '))}</div><div class="s2">黄六盛</div></div></div>
     <div class="adslot full" data-screen="idle"></div>
     <div class="idle-badge">${medal(64, RV ? risuVid('welcome', 'wave') : risuImg('wave', 'ริสุซัง', 'wave'), {coinClass: '', small: true})}
       <div><div class="h">ยินดีต้อนรับค่ะ</div><div class="s">${esc((d.shopName || []).join(' '))}</div></div></div></section>`;
