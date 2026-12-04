@@ -73,6 +73,9 @@ function createDisplayServer({ port = 8080, heartbeatMs = 10000, getLastMessage 
     if (url.startsWith('/ads/')) { let n = null; try { n = decodeURIComponent(url.slice(5)); } catch (e) { /* ชื่อเสีย */ } return serveAd(adsDir, n, req, res); }
     // คลิปมาสคอตเคลื่อนไหว (ชื่อตายตัว ไม่รับชื่อจากผู้ใช้) — แคช 1 ชม. ไม่ต้องโหลดใหม่ทุกครั้งที่เปลี่ยนหน้า
     if (RISU_CLIPS.includes(url)) return serveRange(path.join(assetsDir, url.slice(1)), 'video/mp4', 'max-age=3600', req, res);
+    // แอปจอลูกค้า (Android) อัปเดตตัวเองจากเคาน์เตอร์ — ชื่อไฟล์ตายตัว 2 ไฟล์ (ไม่มีไฟล์ = 404 แอปไม่อัปเดต)
+    if (url === '/app/version.json') return serveRange(path.join(assetsDir, 'app', 'version.json'), 'application/json; charset=utf-8', 'no-store', req, res);
+    if (url === '/app/display.apk') return serveRange(path.join(assetsDir, 'app', 'display.apk'), 'application/vnd.android.package-archive', 'no-store', req, res);
     const f = files[url] || (url === '/' ? files['/display'] : null);
     if (!f) { res.writeHead(404); return res.end('not found'); }
     fs.readFile(path.join(assetsDir, f[0]), (err, buf) => {

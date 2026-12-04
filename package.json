@@ -17,7 +17,8 @@
     "release": "electron-builder --publish always",
     "test": "node test/run-all.js",
     "smoke:pipeline": "electron test/electron/pipeline-smoke/main.js",
-    "harness:catalog": "electron test/electron/catalog-harness/main.js"
+    "harness:catalog": "electron test/electron/catalog-harness/main.js",
+    "build:display-app": "node scripts/build-display-app.js"
   },
   "devDependencies": {
     "electron": "^32.0.0",
