@@ -245,7 +245,7 @@ body.nw #app{display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns
 var ADS=(function(){
 /* โฆษณา: ดึงรายการจาก /ads.json (โฟลเดอร์ userData/ads ของเครื่อง POS) แล้วหมุนในกรอบ .adslot ของแต่ละหน้า
    ไม่มีโฆษณา/โหลดไม่ได้ = ไม่วาดกรอบเลย หน้าจอเดิมทำงานเหมือนก่อน (ห้ามพังเพราะโฆษณา) */
-var DEF=['idle','items'],list=[],sig='',liveSig='',st={},tm={},onChange=null,resume={}; // หน้าขอบคุณไม่มีโฆษณา (ริสุซังขอบคุณตัวใหญ่)
+var DEF=['idle','items'],list=[],sig='',liveSig='',st={},tm={},onChange=null,resume={},sync=false,off=0,bestRtt=1e9,LEAD=13000,MASTER=/PosHeroMaster/.test(typeof navigator!=='undefined'?navigator.userAgent:'')||/[?&]master=1(&|$)/.test(typeof location!=='undefined'?location.search:''); // หน้าขอบคุณไม่มีโฆษณา (ริสุซังขอบคุณตัวใหญ่)
 function norm(a){
   if(!a||typeof a.file!=='string'||/[\\\/]/.test(a.file)||a.file.charAt(0)==='.')return null;
   var vid=/\.(mp4|webm)$/i.test(a.file),sec=Number(a.seconds),auto=false;
@@ -268,7 +268,7 @@ function eligible(screen){var n=new Date();return list.filter(function(a){return
 function has(screen){return eligible(screen).length>0}
 function url(a){return '/ads/'+encodeURIComponent(a.file)}
 function slots(screen){return [].slice.call(document.querySelectorAll('.adslot[data-screen="'+screen+'"]'))}
-function pick(screen){var e=eligible(screen);if(!e.length)return null;var s=st[screen]||(st[screen]={i:0});return e[s.i%e.length]}
+function pick(screen){var e=eligible(screen);if(!e.length)return null;var s=st[screen]||(st[screen]={i:0});var q=plan(screen);if(q)return q.a;return e[s.i%e.length]}
 /* ช่องเต็มจอ (idle) + ชิ้นแนวตั้ง → class portrait บนช่องและ section = จัดแบบ A (ริสุซังซ้าย คลิปขวา) */
 function orient(el,p){
   if(!el.classList.contains('full'))return;
@@ -277,17 +277,19 @@ function orient(el,p){
 }
 function paint(el,a,fade){
   var screen=el.getAttribute('data-screen'),n=document.createElement(a.video?'video':'img');
-  var loud=a.video&&a.sound&&screen==='idle'; // เสียงดังเฉพาะหน้าจอว่าง
+  var loud=a.video&&a.sound&&screen==='idle'&&MASTER; // มีเสียงเฉพาะ "เครื่องหลัก" เครื่องเดียว กันเสียงตีกัน // เสียงดังเฉพาะหน้าจอว่าง
   var mine=function(){return n.isConnected&&el.lastChild===n};
   n.className='ad';
   if(a.video){
     n.muted=!loud;n.loop=!a.auto;n.autoplay=true;n.playsInline=true;n.setAttribute('playsinline','');if(!loud)n.setAttribute('muted','');
     if(a.auto){
-      n.addEventListener('ended',function(){if(mine())step(screen)});
+      n.addEventListener('ended',function(){if(plan(screen))return;if(mine())step(screen)}); // ซิงก์อยู่ → ตัวจับเวลาตามนาฬิกาเคาน์เตอร์เป็นคนสั่งเปลี่ยน
       n.addEventListener('error',function(){setTimeout(function(){if(mine())step(screen)},eligible(screen).length>1?1000:15000)});
     }
     n.addEventListener('loadedmetadata',function(){a.portrait=n.videoHeight>n.videoWidth;if(mine())orient(el,a.portrait);
-      var r=resume[screen];if(r&&r.file===a.file&&Date.now()-r.at<5000){resume[screen]=null;try{if(r.t>0&&r.t<(n.duration||1e9))n.currentTime=r.t}catch(e){}}});
+      var q=plan(screen);
+      if(q&&q.a===a){if(q.t>0.3&&n.duration>0&&isFinite(n.duration)){try{n.currentTime=q.t%n.duration}catch(e){}}} // เข้ากลางคลิป → ข้ามไปตำแหน่งเดียวกับเครื่องอื่น
+      else{var r=resume[screen];if(r&&r.file===a.file&&Date.now()-r.at<5000){resume[screen]=null;try{if(r.t>0&&r.t<(n.duration||1e9))n.currentTime=r.t}catch(e){}}}});
   }else{
     n.alt='';
     n.addEventListener('load',function(){a.portrait=n.naturalHeight>n.naturalWidth;if(mine())orient(el,a.portrait)});
@@ -306,6 +308,7 @@ function paint(el,a,fade){
 }
 function schedule(screen,a){
   var ms=a.auto?((a.dur||300)+2)*1000:a.sec*1000; // auto: เปลี่ยนเมื่อคลิปจบ ตัวนี้แค่กันค้าง
+  var q=plan(screen);if(q)ms=q.left+40; // ซิงก์: เปลี่ยนชิ้นตามนาฬิกาเคาน์เตอร์ (ทุกจอเปลี่ยนพร้อมกัน)
   clearTimeout(tm[screen]);tm[screen]=setTimeout(function(){step(screen)},ms);
   var e=eligible(screen),s=st[screen];
   if(s&&e.length>1){var nx=e[(s.i+1)%e.length];if(!nx.video)new Image().src=url(nx)}
@@ -347,16 +350,53 @@ function load(){
 function probe(items){
   items.forEach(function(a){if(!a.video)return;try{
     var v=document.createElement('video');v.preload='metadata';v.muted=true;
-    v.onloadedmetadata=function(){if(v.duration>0&&isFinite(v.duration))a.dur=v.duration;a.portrait=v.videoHeight>v.videoWidth;v.removeAttribute('src');try{v.load()}catch(e){}};
+    v.onloadedmetadata=function(){if(v.duration>0&&isFinite(v.duration))a.dur=v.duration;a.portrait=v.videoHeight>v.videoWidth;v.removeAttribute('src');try{v.load()}catch(e){}if(sync&&onChange&&items.every(function(x){return !x.video||x.dur>0}))onChange()};
     v.src=url(a);
   }catch(e){}});
 }
-function start(cb){onChange=cb;load();setInterval(load,60000);setInterval(check,30000)}
+/* ===== ซิงก์ทุกจอ: ใช้นาฬิกาเคาน์เตอร์ (/time) กำหนดว่าตอนนี้ชิ้นไหน วินาทีที่เท่าไร =====
+   ทุกจอคำนวณจากรายการเดียวกัน + เวลาเดียวกัน จึงเล่นตรงกันโดยไม่ต้องคุยกัน
+   ยังไม่รู้ความยาวคลิปครบ หรือไม่มี /time = ทำงานแบบเดิม (เครื่องใครเครื่องมัน) */
+function sNow(){return Date.now()+off}
+function durs(e){var d=e.map(function(a){return a.auto?a.dur:a.sec});return d.some(function(x){return !(x>0)})?null:d}
+function sum(d){return d.reduce(function(t,x){return t+x},0)*1000}
+function plan(screen){
+  if(!sync)return null;var e=eligible(screen);if(!e.length)return null;var d=durs(e);if(!d)return null;
+  var A=sum(d),p;
+  if(screen==='idle'){var C=LEAD+A;p=sNow()%C-LEAD;if(p<0)return null}else p=sNow()%A;
+  var i=0;while(i<d.length-1&&p>=d[i]*1000){p-=d[i]*1000;i++}
+  return {a:e[i],t:p/1000,left:d[i]*1000-p};
+}
+/* หน้าต้อนรับ: LEAD ms ริสุซังโบกมือ แล้วโฆษณาครบหนึ่งรอบ สลับกันตามนาฬิกาเคาน์เตอร์ (LEAD ต้องเท่ากับ IDLE_MASCOT_MS) */
+function phase(){
+  if(!sync)return null;var e=eligible('idle');if(!e.length)return null;var d=durs(e);if(!d)return null;
+  var C=LEAD+sum(d),m=sNow()%C;return m<LEAD?{ads:false,ms:LEAD-m}:{ads:true,ms:C-m};
+}
+function clock(n){
+  n=n||0;if(n===0)bestRtt=1e9;var t0=Date.now();
+  try{fetch('/time',{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){
+    var t1=Date.now(),rtt=t1-t0;if(!j||typeof j.now!=='number')return;
+    if(rtt<=bestRtt){bestRtt=rtt;off=j.now+rtt/2-t1}
+    var first=!sync;sync=true;if(first&&onChange)onChange();
+    if(n<4)setTimeout(function(){clock(n+1)},200);
+  }).catch(function(){})}catch(e){}
+}
+/* กันคลิปเพี้ยน: ทุก 5 วิ เทียบกับตำแหน่งที่ควรเป็น ถ้าห่างเกิน 0.5 วิ ให้กระโดดเข้าที่ */
+function drift(){
+  [].slice.call(document.querySelectorAll('.adslot')).forEach(function(el){
+    var screen=el.getAttribute('data-screen'),v=el.querySelector('video.ad'),q=plan(screen);
+    if(!q||!v||v.readyState<2||v.paused||!(v.duration>0))return;
+    var f=decodeURIComponent((v.getAttribute('src')||'').replace(/^\/ads\//,''));if(f!==q.a.file)return;
+    var want=q.t%v.duration,df=Math.abs(v.currentTime-want);
+    if(df>0.5&&df<v.duration-0.5){try{v.currentTime=want}catch(e){}}
+  });
+}
+function start(cb){onChange=cb;load();clock();setInterval(load,60000);setInterval(check,30000);setInterval(clock,300000);setInterval(drift,5000)}
 function cycleMs(screen){return eligible(screen).reduce(function(t,a){return t+(a.auto?(a.dur||15):a.sec)},0)*1000}
 /* หมุนจอ = วาดหน้าใหม่ ต้องจำตำแหน่งคลิปไว้ แล้วเล่นต่อจากเดิม (ไม่เริ่มใหม่) */
 function snap(root){[].slice.call((root||document).querySelectorAll('.adslot')).forEach(function(el){var v=el.querySelector('video.ad'),screen=el.getAttribute('data-screen');
   if(v&&!v.ended&&v.currentTime>0){var f=decodeURIComponent((v.getAttribute('src')||'').replace(/^\/ads\//,''));resume[screen]={file:f,t:v.currentTime,at:Date.now()}}})}
-return {has:has,mount:mount,start:start,cycleMs:cycleMs,peek:eligible,snap:snap};
+return {has:has,mount:mount,start:start,cycleMs:cycleMs,peek:eligible,snap:snap,phase:phase,isMaster:function(){return MASTER}};
 })();
 var NEW=(function(){
 const RISU = {
@@ -426,10 +466,13 @@ function planIdle(data) {
   clearTimeout(idleTimer); idleTimer = null;
   if (data.screen !== 'welcome') { idlePhase = 'mascot'; return; } // ออกจากหน้าต้อนรับ → รอบหน้าเริ่มที่ริสุซัง
   if (!ADS.has('idle')) { idlePhase = 'mascot'; return; }
+  const ph = ADS.phase(); // ซิงก์ทั้งร้าน: ช่วงริสุซัง/โฆษณาตามนาฬิกาเคาน์เตอร์ ทุกจอสลับพร้อมกัน
+  if (ph) { idlePhase = ph.ads ? 'ads' : 'mascot'; idleTimer = setTimeout(() => { if (current && current.screen === 'welcome') draw(current); }, ph.ms + 40); return; }
   const ms = idlePhase === 'ads' ? Math.max(8000, ADS.cycleMs('idle')) : IDLE_MASCOT_MS;
   idleTimer = setTimeout(() => { idlePhase = idlePhase === 'ads' ? 'mascot' : 'ads'; if (current && current.screen === 'welcome') draw(current); }, ms);
 }
 function welcome(d) {
+  if (ADS.has('idle')) { const ph = ADS.phase(); if (ph) idlePhase = ph.ads ? 'ads' : 'mascot'; }
   if (ADS.has('idle') && idlePhase === 'ads') return idleAd(d);
   const poses = [['wave','ริสุซังโบกมือทักทาย'],['mega','ริสุซังถือโทรโข่ง'],['drink','ริสุซังถือเครื่องดื่ม'],['basket','ริสุซังถือตะกร้าสินค้า']];
   const imgs = poses.map(([k, a], i) => `<img class="a-cycle ${k === 'wave' ? 'wave' : ''}" style="animation-delay:${i * 3}s" src="${RISU[k]}" alt="${a}">`).join('');

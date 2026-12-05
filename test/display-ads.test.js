@@ -38,6 +38,10 @@ function get(port, p, headers = {}) {
 
   const srv = createDisplayServer({ port: 0, adsDir: dir });
   const port = await srv.start();
+  const tm = await get(port, '/time'); // นาฬิกากลางให้จอทุกเครื่องซิงก์โฆษณา
+  assert.strictEqual(tm.status, 200);
+  assert.ok(Math.abs(JSON.parse(tm.body.toString()).now - Date.now()) < 5000);
+  assert.strictEqual(tm.headers['cache-control'], 'no-store');
   let r = await get(port, '/ads.json');
   assert.strictEqual(r.status, 200); assert.ok(/json/.test(r.headers['content-type']));
   assert.strictEqual(JSON.parse(r.body.toString()).items.length, 2);
