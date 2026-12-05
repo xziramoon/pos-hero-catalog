@@ -43,6 +43,7 @@ class MainActivity : Activity() {
     private var url: String? = null
     private var loadFailed = false
     private val retry = Runnable { web.reload() }
+    private lateinit var speaker: Speaker
     lateinit var updater: Updater
         private set
 
@@ -51,6 +52,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
+        speaker = Speaker(this)
         web = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#a0142a"))
             settings.javaScriptEnabled = true
@@ -58,6 +60,8 @@ class MainActivity : Activity() {
             settings.mediaPlaybackRequiresUserGesture = false // คลิปโฆษณาที่ตั้ง sound:true ดังเองได้
             settings.userAgentString = settings.userAgentString + " PosHeroDisplay/" + BuildConfig.VERSION_NAME
             webViewClient = Client()
+            addJavascriptInterface(speaker, "PosHeroTts")
+            addJavascriptInterface(MenuBridge(), "PosHeroMenu")
         }
 
         offlineUrl = TextView(this).apply { setTextColor(Color.parseColor("#f8d9de")); textSize = 16f; gravity = Gravity.CENTER }
@@ -108,6 +112,8 @@ class MainActivity : Activity() {
         updater.start(Logic.baseOf(saved))
     }
 
+    override fun onDestroy() { speaker.shutdown(); super.onDestroy() }
+
     override fun onPause() { super.onPause(); updater.stop() }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideBars() }
@@ -136,9 +142,17 @@ class MainActivity : Activity() {
         ui.postDelayed(retry, 5000)
     }
 
+    // หน้าเว็บเรียกมาเมื่อกดค้างที่รูปมาสคอต → ขอ PIN เปิดเมนูพนักงาน
+    private inner class MenuBridge {
+        @android.webkit.JavascriptInterface
+        fun open() { ui.post { askPin() } }
+    }
+
     private inner class Client : WebViewClient() {
         override fun onPageStarted(view: WebView, u: String?, favicon: android.graphics.Bitmap?) { loadFailed = false }
         override fun onPageFinished(view: WebView, u: String?) {
+            view.evaluateJavascript(Speaker.SPEECH_SHIM, null)
+            view.evaluateJavascript(MENU_SHIM, null)
             if (!loadFailed) { offline.visibility = View.GONE; ui.removeCallbacks(retry) }
         }
         override fun onReceivedError(view: WebView, req: WebResourceRequest, err: WebResourceError) {
@@ -176,6 +190,7 @@ class MainActivity : Activity() {
             "เปลี่ยนเครื่องเคาน์เตอร์ / ตั้งค่า",
             "โหลดหน้าจอใหม่",
             "เช็กอัปเดตแอปเดี๋ยวนี้ (ตอนนี้ v${BuildConfig.VERSION_NAME})",
+            "ทดสอบเสียง (พูด \"เงินเข้าแล้วค่ะ\")",
             "ตั้งค่า Android",
             "เลือกแอปหน้าจอหลัก",
         )
@@ -184,13 +199,19 @@ class MainActivity : Activity() {
                 0 -> startActivity(Intent(this, SetupActivity::class.java).putExtra("edit", true))
                 1 -> { url?.let { web.loadUrl(it) } }
                 2 -> updater.checkNow(force = true)
-                3 -> startActivity(Intent(Settings.ACTION_SETTINGS))
-                4 -> startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+                3 -> speaker.say("เงินเข้าแล้วค่ะ")
+                4 -> startActivity(Intent(Settings.ACTION_SETTINGS))
+                5 -> startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
             }
         }.setNegativeButton("ปิด", null).show()
     }
 
     companion object {
+        // กดค้างที่รูปมาสคอต 2 วินาที = เปิดช่องใส่ PIN (ฝังในหน้าเดิมของเคาน์เตอร์ ไม่ต้องอัปเดตเคาน์เตอร์)
+        const val MENU_SHIM = "(function(){try{if(!window.PosHeroMenu||window.__phMenu)return;window.__phMenu=1;var t=null,SEL='.mascot,.rv,video.mascot,[class*=mascot],[class*=risu]';" +
+            "function stop(){if(t){clearTimeout(t);t=null}}" +
+            "document.addEventListener('pointerdown',function(e){var n=e.target&&e.target.closest?e.target.closest(SEL):null;if(!n)return;stop();t=setTimeout(function(){t=null;PosHeroMenu.open()},2000)},true);" +
+            "['pointerup','pointercancel','scroll'].forEach(function(k){document.addEventListener(k,stop,true)})}catch(e){}})();"
         fun prefs(c: Context) = c.getSharedPreferences("display", Context.MODE_PRIVATE)
     }
 }
