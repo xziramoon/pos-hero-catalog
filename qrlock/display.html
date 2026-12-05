@@ -245,7 +245,7 @@ body.nw #app{display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns
 var ADS=(function(){
 /* โฆษณา: ดึงรายการจาก /ads.json (โฟลเดอร์ userData/ads ของเครื่อง POS) แล้วหมุนในกรอบ .adslot ของแต่ละหน้า
    ไม่มีโฆษณา/โหลดไม่ได้ = ไม่วาดกรอบเลย หน้าจอเดิมทำงานเหมือนก่อน (ห้ามพังเพราะโฆษณา) */
-var DEF=['idle','items'],list=[],sig='',liveSig='',st={},tm={},onChange=null; // หน้าขอบคุณไม่มีโฆษณา (ริสุซังขอบคุณตัวใหญ่)
+var DEF=['idle','items'],list=[],sig='',liveSig='',st={},tm={},onChange=null,resume={}; // หน้าขอบคุณไม่มีโฆษณา (ริสุซังขอบคุณตัวใหญ่)
 function norm(a){
   if(!a||typeof a.file!=='string'||/[\\\/]/.test(a.file)||a.file.charAt(0)==='.')return null;
   var vid=/\.(mp4|webm)$/i.test(a.file),sec=Number(a.seconds),auto=false;
@@ -286,7 +286,8 @@ function paint(el,a,fade){
       n.addEventListener('ended',function(){if(mine())step(screen)});
       n.addEventListener('error',function(){setTimeout(function(){if(mine())step(screen)},eligible(screen).length>1?1000:15000)});
     }
-    n.addEventListener('loadedmetadata',function(){a.portrait=n.videoHeight>n.videoWidth;if(mine())orient(el,a.portrait)});
+    n.addEventListener('loadedmetadata',function(){a.portrait=n.videoHeight>n.videoWidth;if(mine())orient(el,a.portrait);
+      var r=resume[screen];if(r&&r.file===a.file&&Date.now()-r.at<5000){resume[screen]=null;try{if(r.t>0&&r.t<(n.duration||1e9))n.currentTime=r.t}catch(e){}}});
   }else{
     n.alt='';
     n.addEventListener('load',function(){a.portrait=n.naturalHeight>n.naturalWidth;if(mine())orient(el,a.portrait)});
@@ -352,7 +353,10 @@ function probe(items){
 }
 function start(cb){onChange=cb;load();setInterval(load,60000);setInterval(check,30000)}
 function cycleMs(screen){return eligible(screen).reduce(function(t,a){return t+(a.auto?(a.dur||15):a.sec)},0)*1000}
-return {has:has,mount:mount,start:start,cycleMs:cycleMs,peek:eligible};
+/* หมุนจอ = วาดหน้าใหม่ ต้องจำตำแหน่งคลิปไว้ แล้วเล่นต่อจากเดิม (ไม่เริ่มใหม่) */
+function snap(root){[].slice.call((root||document).querySelectorAll('.adslot')).forEach(function(el){var v=el.querySelector('video.ad'),screen=el.getAttribute('data-screen');
+  if(v&&!v.ended&&v.currentTime>0){var f=decodeURIComponent((v.getAttribute('src')||'').replace(/^\/ads\//,''));resume[screen]={file:f,t:v.currentTime,at:Date.now()}}})}
+return {has:has,mount:mount,start:start,cycleMs:cycleMs,peek:eligible,snap:snap};
 })();
 var NEW=(function(){
 const RISU = {
@@ -588,7 +592,7 @@ function render(data){
   if (current && current.screen === data.screen && ((data.screen === 'welcome' && String(current.shopName) === String(data.shopName)) || (data.screen === 'thanks' && +current.thanks.change === +data.thanks.change))) return;
   draw(data);
 }
-matchMedia('(orientation: landscape)').addEventListener('change', () => current && draw(current));
+matchMedia('(orientation: landscape)').addEventListener('change', () => { if (!current) return; try { ADS.snap(document.getElementById('app')); } catch (e) { /* ignore */ } draw(current); });
 // ขนาดจอเปลี่ยน (แถบเบราว์เซอร์ซ่อน/โผล่) → หน้ารายการวาดใหม่ให้นับแถวใหม่, หน้าอื่นแค่จัดขนาดตัวเลขใหม่ (ไม่ให้แอนิเมชันเริ่มใหม่)
 let rsz = null;
 addEventListener('resize', () => { clearTimeout(rsz); rsz = setTimeout(() => { if (!current) return; if (current.screen === 'items') draw(current); else fitAll(document.getElementById('app')); }, 150); });
