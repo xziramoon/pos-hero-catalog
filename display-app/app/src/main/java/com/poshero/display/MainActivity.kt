@@ -43,6 +43,7 @@ class MainActivity : Activity() {
     private var url: String? = null
     private var loadFailed = false
     private val retry = Runnable { web.reload() }
+    private lateinit var speaker: Speaker
     lateinit var updater: Updater
         private set
 
@@ -51,6 +52,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
+        speaker = Speaker(this)
         web = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#a0142a"))
             settings.javaScriptEnabled = true
@@ -58,6 +60,7 @@ class MainActivity : Activity() {
             settings.mediaPlaybackRequiresUserGesture = false // คลิปโฆษณาที่ตั้ง sound:true ดังเองได้
             settings.userAgentString = settings.userAgentString + " PosHeroDisplay/" + BuildConfig.VERSION_NAME
             webViewClient = Client()
+            addJavascriptInterface(speaker, "PosHeroTts")
         }
 
         offlineUrl = TextView(this).apply { setTextColor(Color.parseColor("#f8d9de")); textSize = 16f; gravity = Gravity.CENTER }
@@ -108,6 +111,8 @@ class MainActivity : Activity() {
         updater.start(Logic.baseOf(saved))
     }
 
+    override fun onDestroy() { speaker.shutdown(); super.onDestroy() }
+
     override fun onPause() { super.onPause(); updater.stop() }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideBars() }
@@ -139,6 +144,7 @@ class MainActivity : Activity() {
     private inner class Client : WebViewClient() {
         override fun onPageStarted(view: WebView, u: String?, favicon: android.graphics.Bitmap?) { loadFailed = false }
         override fun onPageFinished(view: WebView, u: String?) {
+            view.evaluateJavascript(Speaker.SPEECH_SHIM, null)
             if (!loadFailed) { offline.visibility = View.GONE; ui.removeCallbacks(retry) }
         }
         override fun onReceivedError(view: WebView, req: WebResourceRequest, err: WebResourceError) {
@@ -176,6 +182,7 @@ class MainActivity : Activity() {
             "เปลี่ยนเครื่องเคาน์เตอร์ / ตั้งค่า",
             "โหลดหน้าจอใหม่",
             "เช็กอัปเดตแอปเดี๋ยวนี้ (ตอนนี้ v${BuildConfig.VERSION_NAME})",
+            "ทดสอบเสียง (พูด \"เงินเข้าแล้วค่ะ\")",
             "ตั้งค่า Android",
             "เลือกแอปหน้าจอหลัก",
         )
@@ -184,8 +191,9 @@ class MainActivity : Activity() {
                 0 -> startActivity(Intent(this, SetupActivity::class.java).putExtra("edit", true))
                 1 -> { url?.let { web.loadUrl(it) } }
                 2 -> updater.checkNow(force = true)
-                3 -> startActivity(Intent(Settings.ACTION_SETTINGS))
-                4 -> startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+                3 -> speaker.say("เงินเข้าแล้วค่ะ")
+                4 -> startActivity(Intent(Settings.ACTION_SETTINGS))
+                5 -> startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
             }
         }.setNegativeButton("ปิด", null).show()
     }
