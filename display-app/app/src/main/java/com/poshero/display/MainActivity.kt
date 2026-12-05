@@ -61,6 +61,7 @@ class MainActivity : Activity() {
             settings.userAgentString = settings.userAgentString + " PosHeroDisplay/" + BuildConfig.VERSION_NAME
             webViewClient = Client()
             addJavascriptInterface(speaker, "PosHeroTts")
+            addJavascriptInterface(MenuBridge(), "PosHeroMenu")
         }
 
         offlineUrl = TextView(this).apply { setTextColor(Color.parseColor("#f8d9de")); textSize = 16f; gravity = Gravity.CENTER }
@@ -141,10 +142,17 @@ class MainActivity : Activity() {
         ui.postDelayed(retry, 5000)
     }
 
+    // หน้าเว็บเรียกมาเมื่อกดค้างที่รูปมาสคอต → ขอ PIN เปิดเมนูพนักงาน
+    private inner class MenuBridge {
+        @android.webkit.JavascriptInterface
+        fun open() { ui.post { askPin() } }
+    }
+
     private inner class Client : WebViewClient() {
         override fun onPageStarted(view: WebView, u: String?, favicon: android.graphics.Bitmap?) { loadFailed = false }
         override fun onPageFinished(view: WebView, u: String?) {
             view.evaluateJavascript(Speaker.SPEECH_SHIM, null)
+            view.evaluateJavascript(MENU_SHIM, null)
             if (!loadFailed) { offline.visibility = View.GONE; ui.removeCallbacks(retry) }
         }
         override fun onReceivedError(view: WebView, req: WebResourceRequest, err: WebResourceError) {
@@ -199,6 +207,11 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        // กดค้างที่รูปมาสคอต 2 วินาที = เปิดช่องใส่ PIN (ฝังในหน้าเดิมของเคาน์เตอร์ ไม่ต้องอัปเดตเคาน์เตอร์)
+        const val MENU_SHIM = "(function(){try{if(!window.PosHeroMenu||window.__phMenu)return;window.__phMenu=1;var t=null,SEL='.mascot,.rv,video.mascot,[class*=mascot],[class*=risu]';" +
+            "function stop(){if(t){clearTimeout(t);t=null}}" +
+            "document.addEventListener('pointerdown',function(e){var n=e.target&&e.target.closest?e.target.closest(SEL):null;if(!n)return;stop();t=setTimeout(function(){t=null;PosHeroMenu.open()},2000)},true);" +
+            "['pointerup','pointercancel','scroll'].forEach(function(k){document.addEventListener(k,stop,true)})}catch(e){}})();"
         fun prefs(c: Context) = c.getSharedPreferences("display", Context.MODE_PRIVATE)
     }
 }
