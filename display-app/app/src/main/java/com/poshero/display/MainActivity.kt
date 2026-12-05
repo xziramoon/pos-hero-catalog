@@ -42,10 +42,15 @@ class MainActivity : Activity() {
     private val ui = Handler(Looper.getMainLooper())
     private var url: String? = null
     private var loadFailed = false
+    private var baseUa = ""
     private val retry = Runnable { web.reload() }
     private lateinit var speaker: Speaker
     lateinit var updater: Updater
         private set
+
+    // เครื่องหลัก = เครื่องเดียวที่มีเสียงคลิปโฆษณา (หน้าเว็บอ่านจาก UA) เครื่องอื่นเล่นคลิปตรงกันแต่เงียบ
+    private fun isMaster() = prefs(this).getBoolean("master", true)
+    private fun uaFor(master: Boolean) = baseUa + " PosHeroDisplay/" + BuildConfig.VERSION_NAME + (if (master) " PosHeroMaster" else "")
 
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,7 +63,8 @@ class MainActivity : Activity() {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false // คลิปโฆษณาที่ตั้ง sound:true ดังเองได้
-            settings.userAgentString = settings.userAgentString + " PosHeroDisplay/" + BuildConfig.VERSION_NAME
+            baseUa = settings.userAgentString
+            settings.userAgentString = uaFor(isMaster())
             webViewClient = Client()
             addJavascriptInterface(speaker, "PosHeroTts")
             addJavascriptInterface(MenuBridge(), "PosHeroMenu")
@@ -193,6 +199,7 @@ class MainActivity : Activity() {
             "ทดสอบเสียง (พูด \"เงินเข้าแล้วค่ะ\")",
             "ตั้งค่า Android",
             "เลือกแอปหน้าจอหลัก",
+            "เสียงโฆษณาเครื่องนี้: " + (if (isMaster()) "เปิด (เครื่องหลัก)" else "ปิด") + " — แตะเพื่อสลับ",
         )
         AlertDialog.Builder(this).setTitle("เมนูพนักงาน").setItems(items) { _, i ->
             when (i) {
@@ -202,6 +209,13 @@ class MainActivity : Activity() {
                 3 -> speaker.say("เงินเข้าแล้วค่ะ")
                 4 -> startActivity(Intent(Settings.ACTION_SETTINGS))
                 5 -> startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+                6 -> {
+                    val m = !isMaster()
+                    prefs(this).edit().putBoolean("master", m).apply()
+                    web.settings.userAgentString = uaFor(m)
+                    web.reload()
+                    Toast.makeText(this, if (m) "เครื่องนี้เป็นเครื่องหลัก (มีเสียงโฆษณา)" else "ปิดเสียงโฆษณาเครื่องนี้", Toast.LENGTH_LONG).show()
+                }
             }
         }.setNegativeButton("ปิด", null).show()
     }

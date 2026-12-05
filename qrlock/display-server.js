@@ -69,6 +69,7 @@ function createDisplayServer({ port = 8080, heartbeatMs = 10000, getLastMessage 
   const files = { '/display': ['display.html', 'text/html; charset=utf-8'], '/qrcode.js': ['vendor/qrcode.js', 'application/javascript'], '/assets/risu-sheet.jpg': ['assets/risu-sheet.jpg', 'image/jpeg'] };
   const server = http.createServer((req, res) => {
     const url = (req.url || '').split('?')[0];
+    if (url === '/time') { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify({ now: Date.now() })); } // นาฬิกากลางให้จอทุกเครื่องซิงก์โฆษณา
     if (url === '/ads.json') { res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify(readAdsManifest(adsDir))); }
     if (url.startsWith('/ads/')) { let n = null; try { n = decodeURIComponent(url.slice(5)); } catch (e) { /* ชื่อเสีย */ } return serveAd(adsDir, n, req, res); }
     // คลิปมาสคอตเคลื่อนไหว (ชื่อตายตัว ไม่รับชื่อจากผู้ใช้) — แคช 1 ชม. ไม่ต้องโหลดใหม่ทุกครั้งที่เปลี่ยนหน้า
