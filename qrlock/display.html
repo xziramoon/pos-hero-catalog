@@ -253,7 +253,7 @@ function norm(a){
   /* auto = วิดีโอที่ไม่ตั้ง seconds → เล่นจนจบคลิปแล้วค่อยเปลี่ยน (15 วิ = ค่าสำรองก่อนรู้ความยาว) */
   var scr=Array.isArray(a.screens)&&a.screens.length?a.screens.filter(function(s){return DEF.indexOf(s)>=0}):DEF;
   var h=/^(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})$/.exec(a.hours||'');
-  return {file:a.file,video:vid,sec:sec,auto:auto,sound:vid&&(a.sound===true||a.sound==='true'),screens:scr,start:a.start?Date.parse(a.start):NaN,end:a.end?Date.parse(a.end):NaN,
+  return {file:a.file,video:vid,sec:sec,auto:auto,sound:vid&&!(a.sound===false||a.sound==='false'),screens:scr,start:a.start?Date.parse(a.start):NaN,end:a.end?Date.parse(a.end):NaN,
     h1:h?(+h[1])*60+(+h[2]):-1,h2:h?(+h[3])*60+(+h[4]):-1};
 }
 function live(a,now){

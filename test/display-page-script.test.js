@@ -25,6 +25,7 @@ const ctx = vm.createContext({
     { file: 'a.jpg', seconds: 5, screens: ['idle'], sound: true },          // รูป → sound ต้องเป็น false
     { file: 'b.mp4', seconds: 7, screens: ['idle', 'items'], sound: 'true' }, // ข้อความ "true" ก็นับ
     { file: 'tt.mp4', screens: ['idle'] },                                    // ไม่ตั้ง seconds → เล่นจนจบคลิป (auto)
+    { file: 'q.mp4', screens: ['idle'], sound: false },                       // ปิดเสียงคลิปนี้โดยตั้งใจ
     { file: 'p.png', screens: ['items'] },
     { file: 'c.png', screens: ['thanks'] }, // หน้าขอบคุณไม่มีโฆษณาแล้ว → ต้องถูกตัดทิ้ง
   ] }) }),
@@ -49,12 +50,13 @@ const ADS = ctx.ADS;
   const byFile = Object.fromEntries(ADS.peek('idle').map((a) => [a.file, a]));
   assert.strictEqual(byFile['a.jpg'].sound, false);
   assert.strictEqual(byFile['b.mp4'].sound, true);
-  assert.strictEqual(byFile['tt.mp4'].sound, false);
+  assert.strictEqual(byFile['tt.mp4'].sound, true);  // ไม่ใส่ sound = วิดีโอมีเสียง (ดังเฉพาะเครื่องหลัก)
+  assert.strictEqual(byFile['q.mp4'].sound, false);  // ใส่ sound:false = เงียบ
   assert.strictEqual(byFile['tt.mp4'].auto, true);
   assert.strictEqual(byFile['b.mp4'].auto, false);
-  assert.strictEqual(ADS.cycleMs('idle'), (5 + 7 + 15) * 1000); // tt.mp4 ยังไม่รู้ความยาว → 15 วิ
+  assert.strictEqual(ADS.cycleMs('idle'), (5 + 7 + 15 + 15) * 1000); // tt.mp4 / q.mp4 ยังไม่รู้ความยาว → 15 วิ
   byFile['tt.mp4'].dur = 9.5;                                     // รู้ความยาวจริงแล้ว
-  assert.strictEqual(ADS.cycleMs('idle'), (5 + 7 + 9.5) * 1000);
+  assert.strictEqual(ADS.cycleMs('idle'), (5 + 7 + 9.5 + 15) * 1000);
   ADS.mount({ querySelectorAll: () => [] });
   console.log('display-page-script: ok');
 })().catch((e) => { console.error(e); process.exit(1); });
