@@ -95,4 +95,44 @@ await t('หน้า LIFF: ใส่ LIFF ID แบบกัน </script>', () 
   assert.ok(h.includes('ใบเสร็จรับเงิน (ไม่ใช่ใบกำกับภาษี)'));
 });
 
+await t('session: สถานะตามเวลา', () => {
+  const base = { status: 'open', created_at: NOW, expires_at: NOW + C.SESSION_WAIT_MS, confirmed_at: null, used_at: null };
+  assert.strictEqual(C.sessionState(null, NOW), 'missing');
+  assert.strictEqual(C.sessionState(base, NOW), 'waiting');
+  assert.strictEqual(C.sessionState(base, NOW + C.SESSION_WAIT_MS + 1), 'expired');
+  assert.strictEqual(C.sessionState({ ...base, confirmed_at: NOW }, NOW + C.SESSION_WAIT_MS + 1), 'confirmed'); // ยืนยันแล้วอยู่ได้นานกว่า
+  assert.strictEqual(C.sessionState({ ...base, confirmed_at: NOW }, NOW + C.SESSION_CONFIRMED_MS + 1), 'expired');
+  assert.strictEqual(C.sessionState({ ...base, used_at: NOW }, NOW), 'used');
+  assert.strictEqual(C.sessionState({ ...base, status: 'cancelled' }, NOW), 'cancelled');
+});
+await t('session: ยืนยัน / คนอื่นแย่ง / ผูกบิล', () => {
+  const base = { status: 'open', branch: 'W', created_at: NOW, expires_at: NOW + C.SESSION_WAIT_MS, confirmed_at: null, used_at: null, line_user_id: null };
+  const conf = { ...base, confirmed_at: NOW, line_user_id: 'UA' };
+  assert.strictEqual(C.decideConfirm(base, { userId: 'UA', now: NOW }), 'ok');
+  assert.strictEqual(C.decideConfirm(conf, { userId: 'UA', now: NOW }), 'ok');
+  assert.strictEqual(C.decideConfirm(conf, { userId: 'UB', now: NOW }), 'taken');
+  assert.strictEqual(C.decideConfirm({ ...conf, used_at: NOW }, { userId: 'UA', now: NOW }), 'used');
+  assert.strictEqual(C.decideConfirm({ ...conf, used_at: NOW }, { userId: 'UB', now: NOW }), 'taken');
+  assert.strictEqual(C.decideConfirm(base, { userId: 'UA', now: NOW + C.SESSION_WAIT_MS + 1 }), 'expired');
+  assert.strictEqual(C.canBind(conf, { branch: 'W', now: NOW + 60 * 60 * 1000 }), true); // outbox ส่งช้า 1 ชม. ยังผูกได้
+  assert.strictEqual(C.canBind(conf, { branch: 'K', now: NOW }), false);
+  assert.strictEqual(C.canBind(base, { branch: 'W', now: NOW }), false);
+  assert.strictEqual(C.canBind({ ...conf, used_at: NOW }, { branch: 'W', now: NOW }), false);
+  assert.strictEqual(C.canBind(conf, { branch: 'W', now: NOW + C.SESSION_BIND_MS + 1 }), false);
+});
+await t('newId / monthKey / cleanNickname', () => {
+  for (let i = 0; i < 100; i++) assert.ok(C.SESSION_ID_RE.test(C.newId()));
+  assert.strictEqual(C.monthKey(Date.UTC(2026, 11, 31, 16, 59)), '2026-12');
+  assert.strictEqual(C.monthKey(Date.UTC(2026, 11, 31, 17, 0)), '2027-01'); // เที่ยงคืนเวลาไทย
+  assert.strictEqual(C.cleanNickname('  สม   ชาย '), 'สม ชาย');
+  assert.strictEqual(C.cleanNickname('', 'LINE Name'), 'LINE Name');
+  assert.strictEqual(C.cleanNickname('', ''), 'ลูกค้า');
+  assert.strictEqual(C.cleanNickname('x'.repeat(50)).length, 30);
+});
+await t('validateReceipt: sessionId รับเฉพาะรูปแบบถูก', () => {
+  assert.strictEqual(C.validateReceipt(good({ sessionId: 'ABCDEFGH23' }), { keyBranch: 'W', now: NOW }).receipt.sessionId, 'ABCDEFGH23');
+  assert.strictEqual(C.validateReceipt(good({ sessionId: 'bad' }), { keyBranch: 'W', now: NOW }).receipt.sessionId, null);
+});
+
+
 console.log(`\nmember worker core: ${n} tests passed`);

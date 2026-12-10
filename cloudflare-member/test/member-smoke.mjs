@@ -15,7 +15,8 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const SECRET = 'test-channel-secret';
 const KEY_W = 'test-shop-key-W-xxxxxxxxxxxxxxxx', KEY_K = 'test-shop-key-K-xxxxxxxxxxxxxxxx';
 const CHANNEL = '1234567890';
-const USERS = { 'tok-A': 'U' + 'a'.repeat(32), 'tok-B': 'U' + 'b'.repeat(32) };
+const ADMIN = 'test-admin-key-xxxxxxxxxxxxxxxxxxxx';
+const USERS = { 'tok-A': 'U' + 'a'.repeat(32), 'tok-B': 'U' + 'b'.repeat(32), 'tok-C': 'U' + 'c'.repeat(32) };
 let failed = 0;
 const check = (name, ok, detail) => { if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok || detail === undefined ? '' : '  → ' + JSON.stringify(detail).slice(0, 400))); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -23,7 +24,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const fetch = (url, o = {}) => globalThis.fetch(url, { signal: AbortSignal.timeout(15000), ...o });
 
 // ---- LINE ปลอม ----
-const replies = [];
+const replies = [], pushes = [];
 const line = http.createServer((req, res) => {
   let body = ''; req.on('data', (c) => { body += c; });
   req.on('end', () => {
@@ -35,6 +36,11 @@ const line = http.createServer((req, res) => {
       res.end(JSON.stringify({ sub, aud: CHANNEL, exp: Math.floor(Date.now() / 1000) + 600, name: 'ทดสอบ' }));
       return;
     }
+    if (req.url === '/v2/bot/message/push') {
+      const b = JSON.parse(body); pushes.push({ auth: req.headers.authorization, body: b });
+      if (b.to === USERS['tok-C']) { res.writeHead(400); res.end('{"message":"not a friend"}'); return; } // C ยังไม่ได้เพิ่มเพื่อน
+      res.writeHead(200); res.end('{}'); return;
+    }
     if (req.url === '/v2/bot/message/reply') { replies.push({ auth: req.headers.authorization, body: JSON.parse(body) }); res.writeHead(200); res.end('{}'); return; }
     res.writeHead(404); res.end();
   });
@@ -43,7 +49,7 @@ await new Promise((r) => line.listen(LINE_PORT, '127.0.0.1', r));
 
 // ---- wrangler dev ----
 const persist = fs.mkdtempSync(path.join(os.tmpdir(), 'member-smoke-'));
-const vars = { LINE_CHANNEL_SECRET: SECRET, LINE_CHANNEL_ACCESS_TOKEN: 'test-access-token', LINE_LOGIN_CHANNEL_ID: CHANNEL, LIFF_ID: '1234567890-TestLiff', SHOP_KEY_W: KEY_W, SHOP_KEY_K: KEY_K, LINE_API_BASE: `http://127.0.0.1:${LINE_PORT}` };
+const vars = { LINE_CHANNEL_SECRET: SECRET, LINE_CHANNEL_ACCESS_TOKEN: 'test-access-token', LINE_LOGIN_CHANNEL_ID: CHANNEL, LIFF_ID: '1234567890-TestLiff', SHOP_KEY_W: KEY_W, SHOP_KEY_K: KEY_K, ADMIN_KEY: ADMIN, OA_ID: '@testoa', LINE_API_BASE: `http://127.0.0.1:${LINE_PORT}` };
 const args = [path.join(ROOT, 'node_modules', 'wrangler', 'bin', 'wrangler.js'), 'dev', '--port', String(PORT), '--ip', '127.0.0.1', '--persist-to', persist, '--log-level', 'warn'];
 for (const [k, v] of Object.entries(vars)) args.push('--var', `${k}:${v}`);
 const dev = spawn(process.execPath, args, { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -115,6 +121,67 @@ try {
   check('โหมดแชท: ตอบ Flex ใบเสร็จ', flex && flex.body.messages[0].type === 'flex' && flex.auth === 'Bearer test-access-token' && JSON.stringify(flex.body).includes('ซีอิ๊วขาว'), got);
   check('ข้อความอื่น: ไม่ตอบ', !got.some((x) => x.body.replyToken === 'rt2'));
   check('follow: ตอบต้อนรับ', got.some((x) => x.body.replyToken === 'rt3'));
+
+  // ---- ยืนยันสมาชิกที่จอลูกค้า → บิลเข้า LINE ----
+  const shop = (p, body, key = KEY_W) => post(p, body || {}, { 'X-Shop-Key': key }).then(async (r) => ({ status: r.status, j: await r.json() }));
+  const sget = (id, key = KEY_W) => fetch(BASE + '/member/api/sessions/' + id, { headers: { 'X-Shop-Key': key } }).then(async (r) => ({ status: r.status, j: await r.json() }));
+  const confirm = (sessionId, idToken, extra = {}) => post('/member/api/sessions/confirm', { sessionId, idToken, ...extra }).then(async (r) => ({ status: r.status, j: await r.json() }));
+  check('ขอ session ไม่มี Shop Key = 401', (await post('/member/api/sessions', {})).status === 401);
+  const s1 = (await shop('/member/api/sessions', { posId: 'pos1' })).j;
+  check('POS ขอ session ได้', /^[A-Z2-9]{10}$/.test(s1.sessionId) && s1.expiresAt > Date.now(), s1);
+  check('สถานะ = waiting', (await sget(s1.sessionId)).j.status === 'waiting');
+  check('สาขาอื่นดู session ไม่เห็น', (await sget(s1.sessionId, KEY_K)).j.status === 'missing');
+  const c0 = await confirm(s1.sessionId, 'tok-A');
+  check('สมาชิกใหม่ต้องยินยอมก่อน', c0.j.status === 'need_consent' && c0.j.suggestedName === 'ทดสอบ', c0.j);
+  check('ยังไม่ยินยอม = ยังไม่ยืนยัน', (await sget(s1.sessionId)).j.status === 'waiting');
+  const c1 = await confirm(s1.sessionId, 'tok-A', { consent: true, nickname: 'พี่เอ' });
+  check('ยินยอมแล้ว = ยืนยัน', c1.j.status === 'ok' && c1.j.nickname === 'พี่เอ' && c1.j.oaId === '@testoa', c1.j);
+  const st1 = (await sget(s1.sessionId)).j;
+  check('POS เห็นชื่อลูกค้า', st1.status === 'confirmed' && st1.nickname === 'พี่เอ', st1);
+  check('คนอื่นยืนยัน QR เดียวกัน = taken', (await confirm(s1.sessionId, 'tok-C', { consent: true })).j.status === 'taken');
+  check('session ปลอม = expired', (await confirm('ZZZZZZZZZZ', 'tok-A')).j.status === 'expired');
+  const pushBefore = pushes.length;
+  const rb = (await shop('/member/api/receipts', bill({ receiptId: 'W-WR251210-80-SES234', billNo: 'WR251210-80', sessionId: s1.sessionId }))).j;
+  check('บิลพร้อม session → ผูก + ส่งเข้าแชท', rb.member && rb.member.bound && rb.member.pushed && rb.member.nickname === 'พี่เอ', rb);
+  const pu = pushes.slice(pushBefore);
+  check('push ไปที่ลูกค้า A เป็น Flex ใบเสร็จ', pu.length === 1 && pu[0].body.to === USERS['tok-A'] && pu[0].body.messages[0].type === 'flex' && JSON.stringify(pu[0].body).includes('ซีอิ๊วขาว'), pu);
+  check('session ใช้แล้ว', (await sget(s1.sessionId)).j.status === 'used');
+  const rb2 = (await shop('/member/api/receipts', bill({ receiptId: 'W-WR251210-81-SES235', billNo: 'WR251210-81', sessionId: s1.sessionId }))).j;
+  check('session เดิมใช้กับบิลที่สองไม่ได้', rb2.member && rb2.member.bound === false && pushes.length === pushBefore + 1, rb2);
+  // สมาชิกเดิม: ไม่ต้องยินยอมซ้ำ
+  const s2 = (await shop('/member/api/sessions', { posId: 'pos1' })).j;
+  check('สมาชิกเดิมยืนยันได้ทันที', (await confirm(s2.sessionId, 'tok-A')).j.status === 'ok');
+  // ขอ session ใหม่ของเครื่องเดียวกัน → อันเก่าที่ยังไม่ยืนยันถูกยกเลิก
+  const s3 = (await shop('/member/api/sessions', { posId: 'pos2' })).j;
+  await shop('/member/api/sessions', { posId: 'pos2' });
+  check('QR ใหม่ของเครื่องเดียวกันแทนอันเก่า', (await sget(s3.sessionId)).j.status === 'cancelled');
+  const s4 = (await shop('/member/api/sessions', { posId: 'pos3' })).j;
+  await shop('/member/api/sessions/' + s4.sessionId + '/cancel');
+  check('ยกเลิก session', (await confirm(s4.sessionId, 'tok-A')).j.status === 'expired');
+  // ลูกค้า C ยังไม่ได้เพิ่มเพื่อน: push ล้ม → คืนโควตา, บิลยังอยู่ในใบเสร็จของฉัน
+  const usage0 = (await (await fetch(BASE + '/member/admin/push', { headers: { 'X-Admin-Key': ADMIN } })).json());
+  const s5 = (await shop('/member/api/sessions', { posId: 'pos4' })).j;
+  await confirm(s5.sessionId, 'tok-C', { consent: true, nickname: 'ซี' });
+  const rb5 = (await shop('/member/api/receipts', bill({ receiptId: 'W-WR251210-82-SES236', billNo: 'WR251210-82', sessionId: s5.sessionId }))).j;
+  check('push ล้ม (ไม่ใช่เพื่อน) → ผูกแต่ไม่ได้ส่ง', rb5.member.bound && !rb5.member.pushed && rb5.member.pushStatus === 400, rb5);
+  const usage1 = (await (await fetch(BASE + '/member/admin/push', { headers: { 'X-Admin-Key': ADMIN } })).json());
+  check('push ล้มไม่กินโควตา', usage1.used === usage0.used, [usage0, usage1]);
+  // เพดานโควตา
+  check('แอดมิน key ผิด = 401', (await fetch(BASE + '/member/admin/push', { headers: { 'X-Admin-Key': 'nope' } })).status === 401);
+  const capSet = await (await post('/member/admin/push', { cap: usage1.used }, { 'X-Admin-Key': ADMIN })).json();
+  check('ตั้งเพดาน = ใช้ไปแล้ว', capSet.cap === usage1.used, capSet);
+  const s6 = (await shop('/member/api/sessions', { posId: 'pos5' })).j;
+  await confirm(s6.sessionId, 'tok-A');
+  const pb6 = pushes.length;
+  const rb6 = (await shop('/member/api/receipts', bill({ receiptId: 'W-WR251210-83-SES237', billNo: 'WR251210-83', sessionId: s6.sessionId }))).j;
+  check('เกินเพดาน → ไม่ส่ง แต่ผูกบิลไว้', rb6.member.bound && !rb6.member.pushed && rb6.member.reason === 'quota' && pushes.length === pb6, rb6);
+  // ใบเสร็จของฉัน
+  const mine = await (await post('/member/api/my-receipts', { idToken: 'tok-A' })).json();
+  const ids = (mine.receipts || []).map((r) => r.receiptId);
+  check('ใบเสร็จของฉัน (A) มีบิลที่ส่ง + บิลที่เกินโควตา', mine.member && mine.member.nickname === 'พี่เอ' && ids.includes('W-WR251210-80-SES234') && ids.includes('W-WR251210-83-SES237') && !ids.includes('W-WR251210-82-SES236'), mine);
+  check('ใบเสร็จของฉัน ID token ปลอม = 401', (await post('/member/api/my-receipts', { idToken: 'x' })).status === 401);
+  const own = await claim('W-WR251210-83-SES237', 'tok-A');
+  check('เปิดใบเสร็จที่ผูกจากจอได้', own.j.status === 'claimed' && own.j.receipt.total === 150, own.j);
 
   // หน้า LIFF
   const page = await fetch(BASE + '/member/liff/r?id=x');

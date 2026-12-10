@@ -30,7 +30,11 @@ npx wrangler secret put LINE_CHANNEL_SECRET
 npx wrangler secret put LINE_CHANNEL_ACCESS_TOKEN
 npx wrangler secret put LINE_LOGIN_CHANNEL_ID
 npx wrangler secret put LIFF_ID
+npx wrangler secret put ADMIN_KEY
+npx wrangler secret put OA_ID
 ```
 
 - Shop Key ต้องยาวอย่างน้อย 24 ตัว สร้างได้ด้วย `node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"` แล้วใส่ค่าเดียวกันในหน้าตั้งค่าสมาชิกของ POS Hero สาขานั้น
+- `ADMIN_KEY` (ยาวอย่างน้อย 24 ตัว) ใช้ดู/ตั้งเพดานส่งเข้าแชท: `GET/POST /member/admin/push` header `X-Admin-Key` (ค่าเริ่มต้น 280 ข้อความ/เดือน)
+- `OA_ID` เช่น `@abc1234` ใช้ทำปุ่ม "เพิ่มเพื่อน" (ไม่ลับ)
 - ค่า LINE ได้จากขั้นตั้งค่า LINE (คู่มือเต็ม: `docs/line-member-setup.md`)
