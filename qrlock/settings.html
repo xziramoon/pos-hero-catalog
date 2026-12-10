@@ -14,6 +14,7 @@ button{font-size:16px;padding:9px 16px;border:0;border-radius:6px;background:#0a
 <label>ข้อความ QR ต้นแบบ <span class="h">(สแกนป้าย QR ไม่ระบุยอดของร้านด้วยแอปอ่าน QR ธรรมดา แล้ววางข้อความที่ขึ้นต้นด้วย 0002)</span></label>
 <textarea id="qrTemplate"></textarea><div id="tv"></div><div id="pv"></div>
 <label>ชื่อร้าน (แสดงบนจอลูกค้า)</label><input id="shopName">
+<label>แอนิเมชันตอนยิงสินค้าชิ้นแรก <span class="h">(บนจอลูกค้า)</span></label><select id="scanIntro"><option value="full">เต็มจอ — ริสุซังรับของ แล้วหดเข้าการ์ด</option><option value="card">การ์ดเด้งกลางจอ — เบากว่า เหมาะกับแท็บเล็ตสเปกต่ำ</option><option value="off">ปิด</option></select>
 <div class="row"><div><label>อายุ QR (วินาที)</label><input id="expirySec" type="number" min="30"></div>
 <div><label>เตือนเมื่อยอดเกิน (บาท)</label><input id="warnAmountOver" type="number" min="0"></div></div>
 <div class="row"><div><label>ปุ่มลัด</label><input id="hotkey"></div>
@@ -25,12 +26,12 @@ button{font-size:16px;padding:9px 16px;border:0;border-radius:6px;background:#0a
 <button id="save">บันทึก</button> <span id="m"></span>
 <script src="vendor/qrcode.js"></script>
 <script>
-const $=id=>document.getElementById(id),F=['machineName','bank','qrTemplate','shopName','expirySec','warnAmountOver','hotkey','displayPort'];
+const $=id=>document.getElementById(id),F=['machineName','bank','qrTemplate','shopName','scanIntro','expirySec','warnAmountOver','hotkey','displayPort'];
 async function check(){const t=$('qrTemplate').value.trim();$('pv').innerHTML='';if(!t){$('tv').textContent='';return}
  const r=await qrlockSet.validate(t);$('tv').className=r.ok?'ok':'err';
  if(r.ok){$('tv').textContent='ต้นแบบถูกต้อง ✓ (ตัวอย่าง QR ยอด 1 บาท ใช้สแกนทดสอบได้)';const q=qrcode(0,'M');q.addData(r.sample);q.make();$('pv').innerHTML=q.createSvgTag({cellSize:4,margin:4,scalable:true})}
  else $('tv').textContent='ต้นแบบใช้ไม่ได้: '+r.error}
-qrlockSet.load().then(c=>{$('enabled').checked=!!c.enabled;F.forEach(k=>$(k).value=c[k]??'');$('transferCodes').value=(c.transferCodes||[]).join(',');const a=c.autoType||{};$('atEnabled').checked=!!a.enabled;$('atTitle').value=a.windowTitleContains||'';$('atKeys').value=(a.keys||[]).join(',');check()});
+qrlockSet.load().then(c=>{$('enabled').checked=!!c.enabled;F.forEach(k=>$(k).value=c[k]??'');if(!$('scanIntro').value)$('scanIntro').value='full';$('transferCodes').value=(c.transferCodes||[]).join(',');const a=c.autoType||{};$('atEnabled').checked=!!a.enabled;$('atTitle').value=a.windowTitleContains||'';$('atKeys').value=(a.keys||[]).join(',');check()});
 $('qrTemplate').oninput=check;
 $('save').onclick=async()=>{const c={enabled:$('enabled').checked,transferCodes:$('transferCodes').value.split(',').map(s=>s.trim()).filter(Boolean)};
  F.forEach(k=>c[k]=$(k).value);c.autoType={enabled:$('atEnabled').checked,windowTitleContains:$('atTitle').value,keys:$('atKeys').value.split(',').map(s=>s.trim()).filter(Boolean)};const r=await qrlockSet.save(c);$('m').className=r.ok?'ok':'err';$('m').textContent=r.ok?'บันทึกแล้ว ✓':r.error}

@@ -7,7 +7,7 @@ const http = require('http');
 const { createDisplayServer } = require('../qrlock/display-server');
 
 const QR = path.join(__dirname, '..', 'qrlock');
-const CLIPS = ['welcome', 'thanks', 'paid', 'qr', 'expired'];
+const CLIPS = ['welcome', 'thanks', 'paid', 'qr', 'expired', 'scan'];
 
 function get(port, p, headers = {}) {
   return new Promise((resolve, reject) => {

@@ -16,7 +16,7 @@ function frame(text) {
 // โฆษณาบนจอลูกค้า: ไฟล์อยู่ในโฟลเดอร์ adsDir (userData/ads) เจ้าของร้านแค่หย่อนไฟล์ ไม่มี ads.json ก็แสดงทุกไฟล์ในโฟลเดอร์
 const AD_TYPES = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.mp4': 'video/mp4', '.webm': 'video/webm' };
 const AD_MAX_ITEMS = 50;
-const RISU_CLIPS = ['welcome', 'thanks', 'paid', 'qr', 'expired'].map((n) => '/assets/risu-' + n + '.mp4');
+const RISU_CLIPS = ['welcome', 'thanks', 'paid', 'qr', 'expired', 'scan'].map((n) => '/assets/risu-' + n + '.mp4');
 
 // ชื่อไฟล์ต้องเป็นชื่อล้วน (ห้าม / \ .. และต้องเป็นนามสกุลที่อนุญาต) กัน path traversal
 function adName(n) {
