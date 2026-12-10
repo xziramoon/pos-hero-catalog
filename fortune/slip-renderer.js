@@ -84,6 +84,20 @@ async function renderPayQr(c, buildRaster) {
   } finally { destroyWindow(w); }
 }
 
+// ระบบสมาชิก LINE: QR รับใบเสร็จ (แบบเดียวกับ renderPayQr แต่คนละหน้าตา)
+async function renderMemberQr(c, buildRaster) {
+  const w = await createWindow();
+  try {
+    const height = await w.webContents.executeJavaScript(`window.renderMemberQr(${JSON.stringify(c)})`);
+    w.setContentSize(SLIP_DOT_WIDTH, Math.max(100, height));
+    await delay(60);
+    const captured = await w.webContents.capturePage({ x: 0, y: 0, width: SLIP_DOT_WIDTH, height: Math.max(100, height) });
+    const resized = captured.resize({ width: SLIP_DOT_WIDTH, quality: 'best' });
+    const size = resized.getSize();
+    return buildRaster(resized.toBitmap(), size.width, size.height, { init: false, finish: false });
+  } finally { destroyWindow(w); }
+}
+
 // opts: { theme, showZh, showTh, footer } (จาก logic.renderOptions) — ต้องเรียกใหม่ทุกครั้งที่ตัวเลือกเปลี่ยน
 // isStale() คืน true ถ้ามีงานเรนเดอร์ที่ใหม่กว่าเริ่มแล้ว (ยกเลิกรอบเก่า → คืน null)
 async function renderAll(fortunes, opts, buildRaster, isStale = () => false) {
@@ -100,4 +114,4 @@ async function renderAll(fortunes, opts, buildRaster, isStale = () => false) {
   }
 }
 
-module.exports = { renderAll, renderSingle, renderCoupon, renderPayQr, closeAll };
+module.exports = { renderAll, renderSingle, renderCoupon, renderPayQr, renderMemberQr, closeAll };

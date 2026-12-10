@@ -42,6 +42,7 @@
       "fortune/**/*",
       "qrlock/**/*",
       "custdisplay/**/*",
+      "member/**/*",
       "renderer/**/*",
       "build/icon.ico",
       "build/tray.png",

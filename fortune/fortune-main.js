@@ -150,8 +150,11 @@ async function handleBatch(evts) {
       const picked = [];
       for (let i = 0; i < slipCount; i++) { const idx = logic.pickIndex(currentDeck(), settings); picked.push(idx + 1); parts.push(await getSlipBytes(idx)); }
       // คูปองต่อท้ายเซียมซีก่อนคำสั่งตัด (หนึ่งชุด = หนึ่งคูปอง) พลาดตรงไหน = พิมพ์เซียมซีเดิม ใบเสร็จต้องถูกตัดเสมอ
+      let bills = []; // ดึงบิลครั้งเดียว แบ่งให้คูปองและสมาชิก LINE (ห้ามต่างคนต่าง take)
+      try { bills = await takeBills(Math.max(1, slipCount)); } catch (e) { bills = []; log(`# bill take failed: ${e && e.message}`); }
       let minted = [];
-      try { minted = await buildCoupons(Math.max(1, slipCount)); for (const m of minted) parts.push(m.buf); } catch (e) { minted = []; log(`# coupon skipped: ${e && e.message}`); }
+      try { minted = await buildCoupons(Math.max(1, slipCount), bills); for (const m of minted) parts.push(m.buf); } catch (e) { minted = []; log(`# coupon skipped: ${e && e.message}`); }
+      try { for (const b of await memberQrPart(bills)) parts.push(b); } catch (e) { log(`# member qr skipped: ${e && e.message}`); }
       let payQr = null;
       try { payQr = await payQrPart(); if (payQr) parts.push(payQr.buf); } catch (e) { payQr = null; log(`# pay qr skipped: ${e && e.message}`); }
       parts.push(logic.FEED_AND_CUT);
@@ -174,12 +177,41 @@ async function handleBatch(evts) {
   try {
     // ไม่มีเซียมซี (นอกช่วงวันที่/เซียมซีพลาด) แต่เป็นใบเสร็จและมี QR รออยู่ → ยังต้องแนบ QR ก่อนตัด
     let payQr = null;
-    if (evts.some((e) => logic.matchesReceipt(e.doc, settings.docFilter))) { try { payQr = await payQrPart(); } catch (e) { log(`# pay qr skipped: ${e && e.message}`); } }
-    await sendBytes(payQr ? Buffer.concat([payQr.buf, logic.FEED_AND_CUT]) : logic.FEED_AND_CUT);
+    const extra = []; // QR รับใบเสร็จ LINE (ถ้าเปิดระบบสมาชิก) + QR โอนเงิน
+    if (evts.some((e) => logic.matchesReceipt(e.doc, settings.docFilter))) {
+      if (memberWants()) { try { for (const b of await memberQrPart(await takeBills(1))) extra.push(b); } catch (e) { log(`# member qr skipped: ${e && e.message}`); } }
+      try { payQr = await payQrPart(); } catch (e) { log(`# pay qr skipped: ${e && e.message}`); }
+    }
+    if (payQr) extra.push(payQr.buf);
+    await sendBytes(extra.length ? Buffer.concat([...extra, logic.FEED_AND_CUT]) : logic.FEED_AND_CUT);
     if (payQr) { receiptQr.clear(); log(`# pay qr ${payQr.amount} printed`); }
     log(`# cut sent for jobs [${ids}]`);
   }
   catch (e) { log(`# cut failed for jobs [${ids}]: ${e && e.message}`); notify('POS Hero: ตัดกระดาษไม่สำเร็จ', 'ตรวจสอบเครื่องพิมพ์ หรือตั้งไดรเวอร์ Paper Cut กลับเป็น Cut'); }
+}
+
+// ---------- ระบบสมาชิก LINE (ctx.member จาก main.js) — พังต้องไม่กระทบเซียมซี/การตัดกระดาษ ----------
+function memberWants() { try { return !!(ctx && ctx.member && ctx.member.wantsBills()); } catch (e) { return false; } }
+function couponWantsBills() { return !!(coupon && couponStore && settings.couponEnabled && billSrc && settings.billReadEnabled); }
+
+// บิลจาก bill-source (รอไฟล์ที่ยังเขียนไม่เสร็จสั้น ๆ) — ดึงเมื่อคูปองหรือสมาชิกต้องใช้เท่านั้น
+async function takeBills(count) {
+  if (!billSrc || !(couponWantsBills() || memberWants())) return [];
+  billSrc.poll();
+  if (billSrc.unsettled()) { for (let i = 0; i < 20 && billSrc.unsettled(); i++) { await new Promise((r) => setTimeout(r, 150)); billSrc.poll(); } }
+  return billSrc.take(Math.max(1, count));
+}
+
+// QR รับใบเสร็จของบิลชุดนี้ → Buffer[] (สร้าง receiptId ในเครื่อง ไม่รอเน็ต)
+// บิลพิมพ์ซ้ำ (เลขเดิม) ได้ QR เดิม — bill-source ไม่คืนให้ take() แต่เก็บไว้ให้สมาชิกที่ takeReprints()
+async function memberQrPart(bills) {
+  if (!memberWants()) return [];
+  let re = []; try { re = billSrc && billSrc.takeReprints ? billSrc.takeReprints(3) : []; } catch (e) { re = []; }
+  bills = [...(bills || []), ...re];
+  if (!bills.length) return [];
+  const r = await withTimeout(ctx.member.partForBills(bills), 15000, 'member qr');
+  log(`# member: ${r && r.receipts ? r.receipts.map((x) => x.receiptId + (x.mismatch ? ' (mismatch, no qr)' : '')).join(', ') : '-'} → ${r && r.bufs ? r.bufs.length : 0} qr`);
+  return r && r.bufs ? r.bufs : [];
 }
 
 // QR โอนเงินที่แคชเชียร์เตรียมไว้ (ถ้ามี/ไม่หมดอายุ) → { buf, amount } ยังไม่ล้าง: ล้างหลังส่งเครื่องพิมพ์สำเร็จเท่านั้น
@@ -228,16 +260,14 @@ async function issueFor(src, out) {
   }
 }
 
-async function buildCoupons(billCount = 1) {
+async function buildCoupons(billCount = 1, bills = []) {
   if (!coupon || !couponStore || !settings.couponEnabled) return [];
   const manualAmount = pending ? pending.take() : null;
   const manualItems = basket ? basket.take() : [];
   const sources = [];
   if (billSrc && settings.billReadEnabled) {
-    billSrc.poll();
-    if (billSrc.unsettled()) { for (let i = 0; i < 20 && billSrc.unsettled(); i++) { await new Promise((r) => setTimeout(r, 150)); billSrc.poll(); } }
     const used = couponStore.recent(5000);
-    for (const b of billSrc.take(Math.max(1, billCount))) {
+    for (const b of (bills || []).slice(0, Math.max(1, billCount))) {
       if (b.billNo && used.some((c) => c.billNo === b.billNo)) { log(`# coupon: bill ${b.billNo} already issued → skip`); continue; }
       const bk = billReader ? billReader.billToBasket(b, catalogItems()) : { matched: [], unmatched: [] };
       log(`# bill read: ${b.billNo || '-'} total ${b.total} · ${b.items.length} items (${bk.matched.length} matched${bk.unmatched.length ? ', unmatched: ' + bk.unmatched.join(' | ') : ''})`);

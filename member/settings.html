@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; font-src 'self'">
+<title>ตั้งค่าสมาชิก LINE</title>
+<link rel="stylesheet" href="../fortune/fonts/fonts.css">
+<style>
+  :root { --red:#B3121F; --gold:#C9A227; --ink:#1E1A17; --muted:#6F6760; --line:#E6DED4; --ok:#1F7A3A; --warn:#A15C00; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:'Sarabun',system-ui,sans-serif; color:var(--ink); background:#FBF8F3; font-size:15px; }
+  header { background:var(--red); color:#fff; padding:14px 18px; border-bottom:3px solid var(--gold); }
+  header h1 { margin:0; font-family:'Chonburi',serif; font-weight:400; font-size:22px; }
+  header p { margin:2px 0 0; font-size:13px; color:#FFE9A8; }
+  main { padding:14px 18px 24px; }
+  .status { border-radius:10px; padding:10px 12px; margin-bottom:14px; background:#fff; border:1px solid var(--line); }
+  .status b.ok { color:var(--ok); } .status b.warn { color:var(--warn); }
+  .status .small { color:var(--muted); font-size:13px; margin-top:4px; }
+  fieldset { border:1px solid var(--line); border-radius:10px; background:#fff; margin:0 0 14px; padding:10px 12px 12px; }
+  legend { font-weight:600; padding:0 6px; }
+  label { display:block; margin:8px 0 3px; font-size:14px; }
+  .hint { color:var(--muted); font-size:12.5px; margin-top:2px; }
+  input[type=text], input[type=password], input[type=number], select { width:100%; font:inherit; padding:7px 9px; border:1px solid #CFC6BB; border-radius:7px; background:#fff; }
+  .check { display:flex; gap:8px; align-items:center; margin:8px 0; }
+  .check input { width:18px; height:18px; }
+  .row { display:flex; gap:10px; } .row > div { flex:1; }
+  .bar { display:flex; gap:8px; flex-wrap:wrap; margin-top:4px; }
+  button { font:inherit; border:1px solid #CFC6BB; background:#fff; border-radius:8px; padding:8px 14px; cursor:pointer; }
+  button.primary { background:var(--red); border-color:var(--red); color:#fff; }
+  .msg { margin-top:10px; font-size:14px; min-height:1.4em; }
+  .msg.err { color:var(--red); } .msg.ok { color:var(--ok); }
+  .hk { font-family:Consolas,monospace; }
+</style>
+</head>
+<body>
+<header><h1>สมาชิก LINE</h1><p>ใบเสร็จอิเล็กทรอนิกส์ผ่าน LINE OA (ไม่ใช่ใบกำกับภาษี)</p></header>
+<main>
+  <div class="status" id="status">กำลังโหลด…</div>
+
+  <fieldset>
+    <legend>การทำงาน</legend>
+    <div class="check"><input type="checkbox" id="enabled"><label for="enabled" style="margin:0">เปิดระบบสมาชิก LINE</label></div>
+    <div class="hint">ต้องตั้งโหมดเซียมซีเป็น "เปิด" และติดตั้งตัวช่วยอ่านบิลแล้ว (ใช้ทางพิมพ์เดียวกับเซียมซี)</div>
+    <div class="check"><input type="checkbox" id="printQr"><label for="printQr" style="margin:0">พิมพ์ QR รับใบเสร็จท้ายบิล</label></div>
+    <div class="check"><input type="checkbox" id="showOnDisplay"><label for="showOnDisplay" style="margin:0">โชว์ QR บนจอลูกค้า (เร็ว ๆ นี้)</label></div>
+  </fieldset>
+
+  <fieldset>
+    <legend>สาขาและเซิร์ฟเวอร์</legend>
+    <div class="row">
+      <div><label for="branch">สาขา</label>
+        <select id="branch"><option value="">— เลือก —</option><option value="W">วงเวียน (W)</option><option value="K">แยกคลองยาง (K)</option></select></div>
+      <div><label for="posId">ชื่อเครื่อง (ไม่บังคับ)</label><input type="text" id="posId" maxlength="40" placeholder="เช่น เครื่อง 1"></div>
+    </div>
+    <label for="workerUrl">URL ของ Worker</label>
+    <input type="text" id="workerUrl" placeholder="https://pos-hero-member.xxxx.workers.dev" spellcheck="false">
+    <label for="shopKey">Shop Key ของสาขานี้</label>
+    <input type="password" id="shopKey" placeholder="" autocomplete="off" spellcheck="false">
+    <div class="hint" id="shopKeyHint">ค่าเดียวกับที่ตั้งใน Worker (SHOP_KEY_W / SHOP_KEY_K)</div>
+  </fieldset>
+
+  <fieldset>
+    <legend>LINE</legend>
+    <label for="qrMode">QR พาลูกค้าไปที่</label>
+    <select id="qrMode">
+      <option value="liff">หน้าใบเสร็จใน LINE (LIFF) — แนะนำ</option>
+      <option value="chat">แชท OA (ลูกค้ากดส่งข้อความหนึ่งที)</option>
+    </select>
+    <div class="row">
+      <div><label for="liffId">LIFF ID</label><input type="text" id="liffId" spellcheck="false" placeholder="1234567890-AbCdEfGh"></div>
+      <div><label for="oaId">LINE OA ID</label><input type="text" id="oaId" spellcheck="false" placeholder="@abc1234"></div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>ปุ่มลัด</legend>
+    <label for="scanHotkey">ปุ่มลัดเปิดหน้าต่างสแกนสมาชิก/คูปอง</label>
+    <input type="text" id="scanHotkey" class="hk" readonly placeholder="คลิกแล้วกดปุ่มที่ต้องการ">
+    <div class="hint">คลิกช่องแล้วกดปุ่มจริง เช่น Ctrl+Alt+M · ต้องมี Ctrl หรือ Alt (ปุ่มเดี่ยวจะชนกับ Sea &amp; Hill) · กด Backspace = ปิดปุ่มลัด · ใช้งานได้ในเฟสบัตรสมาชิก</div>
+  </fieldset>
+
+  <div class="bar">
+    <button class="primary" id="save">บันทึก</button>
+    <button id="test">ทดสอบเชื่อมต่อ</button>
+    <button id="retry">ส่งใบเสร็จที่ค้างตอนนี้</button>
+  </div>
+  <div class="msg" id="msg"></div>
+</main>
+<script>
+(function () {
+  var api = window.memberApi;
+  var $ = function (id) { return document.getElementById(id); };
+  var fields = ['branch', 'posId', 'workerUrl', 'qrMode', 'liffId', 'oaId'];
+  var checks = ['enabled', 'printQr', 'showOnDisplay'];
+  var hotkey = '';
+  var loaded = false;
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function msg(text, kind) { var m = $('msg'); m.textContent = text || ''; m.className = 'msg' + (kind ? ' ' + kind : ''); }
+  function timeStr(ms) { if (!ms) return ''; var d = new Date(ms); return d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }); }
+
+  function renderStatus(s) {
+    var c = s.config, h;
+    if (!c.enabled) h = '<b>ปิดอยู่</b> — บิลพิมพ์ตามปกติ ไม่มี QR';
+    else if (!s.ready) h = '<b class="warn">ตั้งค่ายังไม่ครบ:</b> ' + esc(s.missing.join(', '));
+    else h = '<b class="ok">ทำงานอยู่</b> — สาขา' + (c.branch === 'W' ? 'วงเวียน' : 'แยกคลองยาง');
+    var small = [];
+    if (s.pending) small.push('ใบเสร็จรอส่ง ' + s.pending + ' ใบ');
+    if (s.lastSend && s.lastSend.at) small.push(s.lastSend.ok ? 'ส่งสำเร็จล่าสุด ' + timeStr(s.lastSend.at) : 'ส่งไม่สำเร็จ ' + timeStr(s.lastSend.at) + ': ' + esc(s.lastSend.error || ''));
+    if (s.lastReceipt) small.push('บิลล่าสุด ' + esc(s.lastReceipt.receiptId) + (s.lastReceipt.mismatch ? ' (ยอดไม่ตรง ไม่พิมพ์ QR)' : ''));
+    $('status').innerHTML = h + (small.length ? '<div class="small">' + small.join(' · ') + '</div>' : '');
+  }
+
+  function fill(s) {
+    renderStatus(s);
+    if (loaded) return; // อย่าทับสิ่งที่กำลังพิมพ์อยู่
+    loaded = true;
+    var c = s.config;
+    fields.forEach(function (k) { $(k).value = c[k] || ''; });
+    checks.forEach(function (k) { $(k).checked = !!c[k]; });
+    hotkey = c.scanHotkey || ''; $('scanHotkey').value = hotkey || '(ปิด)';
+    $('shopKey').placeholder = c.hasShopKey ? '•••••••• (ตั้งไว้แล้ว — เว้นว่าง = ใช้ค่าเดิม)' : 'วาง Shop Key';
+  }
+
+  // จับปุ่มลัดจากการกดจริง
+  var KEYMAP = { ' ': 'Space', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', '+': 'Plus' };
+  $('scanHotkey').addEventListener('keydown', function (e) {
+    e.preventDefault();
+    if (e.key === 'Backspace' || e.key === 'Delete') { hotkey = ''; this.value = '(ปิด)'; return; }
+    if (['Control', 'Alt', 'Shift', 'Meta', 'AltGraph'].indexOf(e.key) >= 0) return;
+    var key = KEYMAP[e.key] || (/^F\d{1,2}$/.test(e.key) ? e.key : (e.code && /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : (e.code && /^Digit\d$/.test(e.code) ? e.code.slice(5) : e.key)));
+    var mods = []; if (e.ctrlKey) mods.push('Ctrl'); if (e.altKey) mods.push('Alt'); if (e.shiftKey) mods.push('Shift');
+    hotkey = mods.concat([key]).join('+'); this.value = hotkey;
+  });
+
+  $('save').onclick = function () {
+    var next = { scanHotkey: hotkey };
+    fields.forEach(function (k) { next[k] = $(k).value.trim(); });
+    checks.forEach(function (k) { next[k] = $(k).checked; });
+    var key = $('shopKey').value.trim(); if (key) next.shopKey = key;
+    api.setConfig(next).then(function (r) {
+      if (!r || !r.ok) { msg((r && r.error) || 'บันทึกไม่สำเร็จ', 'err'); return; }
+      $('shopKey').value = ''; loaded = false; fill(r.state); msg('บันทึกแล้ว', 'ok');
+    });
+  };
+  $('test').onclick = function () { msg('กำลังทดสอบ…'); api.test().then(function (r) { msg(r && r.ok ? 'เชื่อมต่อ Worker ได้' : 'เชื่อมต่อไม่ได้: ' + ((r && r.error) || ''), r && r.ok ? 'ok' : 'err'); }); };
+  $('retry').onclick = function () { api.retry().then(function () { msg('สั่งส่งแล้ว', 'ok'); }); };
+
+  api.onState(function (s) { if (s) renderStatus(s); });
+  api.getState().then(function (s) { if (s) fill(s); });
+})();
+</script>
+</body>
+</html>

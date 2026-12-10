@@ -7,6 +7,7 @@ const path = require('path');
 function createBillSource({ dir, readBill, now = Date.now, settleMs = 1200, ttlMs = 15 * 60 * 1000, keepFilesMs = 30 * 60 * 1000 }) {
   const state = new Map(); // ชื่อไฟล์ → { sig, changedAt, bill, queued }
   let queue = [];          // [{ bill, at }]  ยังไม่ถูกใช้
+  let reprints = [];       // [{ bill, at }]  บิลพิมพ์ซ้ำ (เลขเดิม) — take() ไม่คืนให้ (กันคูปองซ้ำ) แต่ระบบสมาชิกขอดูได้ด้วย takeReprints()
   const seenBillNos = [];  // กันบิลเดียวกันถูกใช้ซ้ำ (พิมพ์ซ้ำ)
   let last = null;         // บิลล่าสุดที่อ่านได้ (ให้หน้าตั้งค่าแสดง)
 
@@ -29,12 +30,13 @@ function createBillSource({ dir, readBill, now = Date.now, settleMs = 1200, ttlM
         if (!(s.bill.billNo && seenBillNos.includes(s.bill.billNo))) {
           queue.push({ bill: s.bill, at: t });
           last = { ...s.bill, at: t };
-        }
+        } else reprints.push({ bill: s.bill, at: t });
       }
       if (st.mtimeMs && t - st.mtimeMs > keepFilesMs) { try { fs.unlinkSync(full); state.delete(n); } catch (e) { /* ignore */ } }
     }
     for (const n of [...state.keys()]) if (!names.includes(n)) state.delete(n);
     queue = queue.filter((q) => t - q.at <= ttlMs);
+    reprints = reprints.filter((q) => t - q.at <= ttlMs).slice(-20);
   }
 
   return {
@@ -48,6 +50,8 @@ function createBillSource({ dir, readBill, now = Date.now, settleMs = 1200, ttlM
       return out;
     },
     pending() { return queue.length; },
+    // บิลพิมพ์ซ้ำที่ยังไม่มีใครขอ (เก่าสุดก่อน) — ใช้ครั้งเดียว
+    takeReprints(max = 3) { return reprints.splice(0, max).map((q) => q.bill); },
     last() { return last; },
     heartbeatAgeMs() { try { return Math.max(0, now() - fs.statSync(path.join(dir, 'heartbeat.txt')).mtimeMs); } catch (e) { return Infinity; } }
   };
