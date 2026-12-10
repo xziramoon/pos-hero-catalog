@@ -1,0 +1,150 @@
+// ตรรกะล้วนของ Worker สมาชิก (ไม่มี I/O) — ทดสอบด้วย node ได้ (test/core.test.mjs)
+// กติกาเดียวกับ member/receipt-core.js ฝั่งแอป แต่ฝั่งนี้คือ "ตัวจริง": ห้ามเชื่อ mismatch/แต้มที่แอปส่งมา
+
+export const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export const BRANCHES = { W: 'สาขาวงเวียน', K: 'สาขาแยกคลองยาง' };
+export const PAYMENTS = ['cash', 'transfer', 'welfare', 'other'];
+export const DAY_MS = 24 * 60 * 60 * 1000;
+
+const BILL_NO_RE = /^[A-Z0-9][A-Z0-9-]{2,39}$/;
+const TOKEN_RE = new RegExp('^[' + ALPHABET + ']{6}$');
+const round2 = (n) => Math.round(n * 100) / 100;
+const isNum = (n) => typeof n === 'number' && Number.isFinite(n);
+
+export function parseReceiptId(id) {
+  const s = String(id == null ? '' : id).trim().toUpperCase();
+  const m = s.match(/^([A-Z])-(.+)-([A-Z0-9]+)$/);
+  if (!m || !BRANCHES[m[1]] || !BILL_NO_RE.test(m[2]) || !TOKEN_RE.test(m[3])) return null;
+  return { receiptId: s, branch: m[1], billNo: m[2], token: m[3] };
+}
+
+export function checkTotals({ items, discount, total }) {
+  if (!Array.isArray(items) || !items.length || !isNum(total)) return { mismatch: true, sum: null };
+  if (items.some((it) => !it || !isNum(it.total))) return { mismatch: true, sum: null };
+  const sum = round2(items.reduce((a, it) => a + it.total, 0));
+  const net = round2(sum - (isNum(discount) ? Math.abs(discount) : 0));
+  return { mismatch: Math.abs(net - total) > 0.011, sum };
+}
+
+export function calcPoints({ total, payment, mismatch, status }, rules = {}) {
+  const bpp = Number(rules.bahtPerPoint) > 0 ? Number(rules.bahtPerPoint) : 25;
+  const min = Number(rules.minBillForPoints) >= 0 ? Number(rules.minBillForPoints) : 0;
+  const ex = Array.isArray(rules.excludePayments) ? rules.excludePayments : [];
+  if (mismatch || status === 'void' || !isNum(total) || total <= 0) return 0;
+  if (payment && ex.includes(payment)) return 0;
+  if (total < min) return 0;
+  return Math.floor(round2(total) / bpp + 1e-9);
+}
+
+const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : null);
+const numOrNull = (v) => (isNum(v) ? v : null);
+
+// ตรวจ + ทำความสะอาดบิลที่ POS Hero ส่งมา → { ok, receipt } หรือ { ok:false, error }
+// branch ต้องตรงกับ Shop Key ที่ใช้ (กันสาขาหนึ่งส่งบิลแทนอีกสาขา)
+export function validateReceipt(p, { keyBranch, now }) {
+  if (!p || typeof p !== 'object') return { ok: false, error: 'bad_body' };
+  const id = parseReceiptId(p.receiptId);
+  if (!id) return { ok: false, error: 'bad_receipt_id' };
+  if (id.branch !== keyBranch) return { ok: false, error: 'wrong_branch' };
+  if (p.branch !== undefined && p.branch !== id.branch) return { ok: false, error: 'wrong_branch' };
+  if (p.billNo !== undefined && p.billNo !== id.billNo) return { ok: false, error: 'bill_no_differs' };
+  if (!Array.isArray(p.items) || p.items.length > 300) return { ok: false, error: 'bad_items' };
+  if (!isNum(p.total) || p.total < 0 || p.total > 10000000) return { ok: false, error: 'bad_total' };
+  const items = p.items.map((it) => ({
+    name: str(it && it.name, 120) || '',
+    unit: numOrNull(it && it.unit),
+    qty: numOrNull(it && it.qty),
+    total: numOrNull(it && it.total)
+  }));
+  const discount = isNum(p.discount) ? Math.abs(p.discount) : 0;
+  const chk = checkTotals({ items, discount, total: p.total });
+  // เวลาออกบิล: เชื่อเวลาเครื่อง POS ได้ถ้าไม่เพี้ยนเกิน (ส่งจาก outbox ช้าได้หลายวัน) — อนาคตเกิน 10 นาที/อดีตเกิน 30 วัน ใช้เวลาเซิร์ฟเวอร์
+  let issuedAt = isNum(p.issuedAt) ? Math.round(p.issuedAt) : now;
+  if (issuedAt > now + 10 * 60 * 1000 || issuedAt < now - 30 * DAY_MS) issuedAt = now;
+  const rawLines = Array.isArray(p.rawLines) ? p.rawLines.slice(0, 200).map((l) => String(l).slice(0, 200)) : null;
+  return {
+    ok: true,
+    receipt: {
+      receiptId: id.receiptId,
+      branch: id.branch,
+      billNo: id.billNo,
+      posId: str(p.posId, 40),
+      issuedAt,
+      billDate: str(p.billDate, 40),
+      items,
+      subtotal: chk.sum,
+      discount,
+      total: round2(p.total),
+      payment: PAYMENTS.includes(p.payment) ? p.payment : (p.payment ? 'other' : null),
+      received: numOrNull(p.received),
+      change: numOrNull(p.change),
+      rawText: rawLines ? rawLines.join('\n') : null,
+      mismatch: !!(p.mismatch || chk.mismatch)
+    }
+  };
+}
+
+// การรับใบเสร็จ (claim) — ตัดสินจากแถวในฐานข้อมูล → { status, ... }
+//   pending  ยังไม่มีบิลนี้ (เน็ตร้านช้า หรือรหัสผิด)
+//   review   บิลยอดไม่ตรง/ถูกยกเลิก ให้ติดต่อร้าน
+//   expired  เกินเวลารับ และยังไม่มีใครรับ
+//   taken    มีคนอื่นรับไปแล้ว
+//   claimed  ของคนนี้ (isNew = เพิ่งรับครั้งนี้)
+export function decideClaim(row, { userId, now, claimWindowDays = 7 }) {
+  if (!row) return { status: 'pending' };
+  if (row.claimed_by && row.claimed_by === userId) return { status: 'claimed', isNew: false };
+  if (row.claimed_by) return { status: 'taken' };
+  if (row.status === 'void' || row.mismatch) return { status: 'review' };
+  if (now - row.issued_at > claimWindowDays * DAY_MS) return { status: 'expired' };
+  return { status: 'claimed', isNew: true };
+}
+
+export const CLAIM_MESSAGES = {
+  pending: 'กำลังเตรียมใบเสร็จ ลองใหม่อีกครั้งใน 1 นาที',
+  review: 'บิลนี้ต้องให้ร้านตรวจสอบก่อน กรุณาติดต่อพนักงาน',
+  expired: 'บิลนี้เกินเวลารับใบเสร็จแล้ว',
+  taken: 'บิลนี้มีผู้รับไปแล้ว',
+  limited: 'ลองหลายครั้งเกินไป กรุณารอสักครู่แล้วลองใหม่'
+};
+
+// แถวในฐานข้อมูล → ใบเสร็จที่ส่งให้หน้า LIFF/Flex
+export function receiptView(row) {
+  let items = [];
+  try { items = JSON.parse(row.items_json || '[]'); } catch (e) { items = []; }
+  return {
+    receiptId: row.receipt_id,
+    branch: row.branch,
+    branchName: BRANCHES[row.branch] || row.branch,
+    billNo: row.bill_no,
+    issuedAt: row.issued_at,
+    billDate: row.bill_date,
+    items,
+    subtotal: row.subtotal,
+    discount: row.discount,
+    total: row.total,
+    payment: row.payment,
+    received: row.received,
+    change: row.change
+  };
+}
+
+export const PAYMENT_TH = { cash: 'เงินสด', transfer: 'โอนเงิน', welfare: 'บัตรสวัสดิการ', other: 'อื่น ๆ' };
+
+export function baht(n) {
+  if (!isNum(n)) return '-';
+  return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+// วันที่แบบไทย (พ.ศ.) เวลาไทย: "10 ธ.ค. 2569 14:05"
+const MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+export function thaiDateTime(ms) {
+  const d = new Date(ms + 7 * 60 * 60 * 1000);
+  const p2 = (n) => String(n).padStart(2, '0');
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear() + 543} ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`;
+}
+
+// ข้อความในแชท "ใบเสร็จ <id>" (โหมดแชท) → receiptId หรือ null
+export function parseChatCommand(text) {
+  const m = String(text || '').trim().match(/^ใบเสร็จ\s+([A-Za-z0-9-]{10,60})$/);
+  return m ? (parseReceiptId(m[1]) || null) : null;
+}
