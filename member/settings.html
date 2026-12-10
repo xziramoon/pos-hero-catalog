@@ -40,9 +40,10 @@
   <fieldset>
     <legend>การทำงาน</legend>
     <div class="check"><input type="checkbox" id="enabled"><label for="enabled" style="margin:0">เปิดระบบสมาชิก LINE</label></div>
-    <div class="hint">ต้องตั้งโหมดเซียมซีเป็น "เปิด" และติดตั้งตัวช่วยอ่านบิลแล้ว (ใช้ทางพิมพ์เดียวกับเซียมซี)</div>
-    <div class="check"><input type="checkbox" id="printQr"><label for="printQr" style="margin:0">พิมพ์ QR รับใบเสร็จท้ายบิล</label></div>
-    <div class="check"><input type="checkbox" id="showOnDisplay"><label for="showOnDisplay" style="margin:0">โชว์ QR บนจอลูกค้า (เร็ว ๆ นี้)</label></div>
+    <div class="hint">ต้องตั้งโหมดเซียมซีเป็น "เปิด" และติดตั้งตัวช่วยอ่านบิลแล้ว (อ่านบิลทางเดียวกับเซียมซี)</div>
+    <div class="check"><input type="checkbox" id="displayConfirm"><label for="displayConfirm" style="margin:0">ลูกค้ายืนยันสมาชิกที่จอลูกค้า → ตีบิลเสร็จ ใบเสร็จเข้าแชท LINE เอง</label></div>
+    <div class="hint">จอลูกค้าโชว์ QR ตอนมีรายการขาย ลูกค้าสแกนด้วย LINE แล้วกดยืนยัน จอจะขึ้นชื่อลูกค้า · ต้องเปิด "จอลูกค้าแสดงรายการ" ด้วย</div>
+    <div class="check"><input type="checkbox" id="printQr"><label for="printQr" style="margin:0">พิมพ์ QR รับใบเสร็จท้ายบิลด้วย (ทางสำรอง เปลืองกระดาษ)</label></div>
   </fieldset>
 
   <fieldset>
@@ -91,7 +92,7 @@
   var api = window.memberApi;
   var $ = function (id) { return document.getElementById(id); };
   var fields = ['branch', 'posId', 'workerUrl', 'qrMode', 'liffId', 'oaId'];
-  var checks = ['enabled', 'printQr', 'showOnDisplay'];
+  var checks = ['enabled', 'displayConfirm', 'printQr'];
   var hotkey = '';
   var loaded = false;
 
@@ -107,8 +108,12 @@
     var small = [];
     if (s.pending) small.push('ใบเสร็จรอส่ง ' + s.pending + ' ใบ');
     if (s.lastSend && s.lastSend.at) small.push(s.lastSend.ok ? 'ส่งสำเร็จล่าสุด ' + timeStr(s.lastSend.at) : 'ส่งไม่สำเร็จ ' + timeStr(s.lastSend.at) + ': ' + esc(s.lastSend.error || ''));
+    var MR = { bound: 'ผูกกับสมาชิกแล้ว', quota: 'เกินโควตาส่งเข้าแชทเดือนนี้ (ลูกค้าดูได้ใน "ใบเสร็จของฉัน")', review: 'ยอดไม่ตรง รอตรวจ', push_failed: 'ส่งเข้าแชทไม่สำเร็จ (ลูกค้าอาจยังไม่ได้เพิ่มเพื่อน)', no_session: 'การยืนยันหมดอายุ', used: 'การยืนยันถูกใช้ไปแล้ว', taken: 'บิลนี้ผูกกับคนอื่นแล้ว', rejected: 'Worker ไม่รับบิล' };
+    if (s.session && s.session.phase === 'confirmed') small.push('<b class="ok">ลูกค้ายืนยันแล้ว: คุณ ' + esc(s.session.nickname) + '</b> — บิลถัดไปจะเข้า LINE <button id="cancelSess" style="padding:2px 10px;font-size:13px">ยกเลิก</button>');
+    if (s.lastMember) small.push('สมาชิกล่าสุด: คุณ ' + esc(s.lastMember.nickname || '-') + ' · ' + (s.lastMember.pushed ? 'ส่งเข้า LINE แล้ว ' + timeStr(s.lastMember.at) : esc(MR[s.lastMember.reason] || s.lastMember.reason || '')));
     if (s.lastReceipt) small.push('บิลล่าสุด ' + esc(s.lastReceipt.receiptId) + (s.lastReceipt.mismatch ? ' (ยอดไม่ตรง ไม่พิมพ์ QR)' : ''));
-    $('status').innerHTML = h + (small.length ? '<div class="small">' + small.join(' · ') + '</div>' : '');
+    $('status').innerHTML = h + (small.length ? '<div class="small">' + small.join('<br>') + '</div>' : '');
+    var cs = document.getElementById('cancelSess'); if (cs) cs.onclick = function () { api.cancelSession().then(function () { msg('ยกเลิกแล้ว', 'ok'); }); };
   }
 
   function fill(s) {

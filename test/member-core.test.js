@@ -122,7 +122,12 @@ t('readiness: บอกสิ่งที่ยังขาด', () => {
   const full = K.normalizeConfig({ enabled: true, branch: 'W', workerUrl: 'https://a.b', shopKey: 'k', liffId: '123456-abc' });
   assert.strictEqual(K.readiness(full).ready, true);
   assert.strictEqual(K.readiness({ ...full, enabled: false }).ready, false);
-  assert.deepStrictEqual(K.readiness({ ...full, qrMode: 'chat' }).missing, ['LINE OA ID']);
+  assert.deepStrictEqual(K.readiness({ ...full, qrMode: 'chat' }).missing, []); // ไม่พิมพ์ QR = ไม่ต้องใช้ OA ID
+  assert.deepStrictEqual(K.readiness({ ...full, qrMode: 'chat', printQr: true, displayConfirm: false }).missing, ['LINE OA ID']);
+  assert.deepStrictEqual(K.readiness({ ...full, liffId: '' }).missing, ['LIFF ID']); // ยืนยันที่จอต้องใช้ LIFF
+  assert.deepStrictEqual(K.readiness({ ...full, liffId: '', displayConfirm: false }).missing, []);
+  const d0 = K.normalizeConfig({});
+  assert.strictEqual(d0.printQr, false); assert.strictEqual(d0.displayConfirm, true);
 });
 
 // ---------- outbox ----------

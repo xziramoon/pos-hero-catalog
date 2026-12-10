@@ -5,5 +5,6 @@ contextBridge.exposeInMainWorld('memberApi', {
   setConfig: (next) => ipcRenderer.invoke('member:set-config', next),
   test: () => ipcRenderer.invoke('member:test'),
   retry: () => ipcRenderer.invoke('member:retry'),
+  cancelSession: () => ipcRenderer.invoke('member:cancel-session'),
   onState: (cb) => ipcRenderer.on('member:state', (_e, s) => cb(s))
 });

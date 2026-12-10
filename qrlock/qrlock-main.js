@@ -38,6 +38,13 @@ function matchLog(rec) {
   } catch (e) { /* ignore */ }
 }
 function send(msg) { msg = { shopName: cfg.shopName || undefined, ...msg }; lastMsg = msg; if (server) server.broadcast(msg); }
+// กล่องสมาชิก LINE บนจอลูกค้า (ระบบสมาชิก) — แยกจากหน้าจอหลัก ไม่แตะ lastMsg/QR ล็อกยอด
+let lastOverlay = null;
+function showOverlay(msg) {
+  const m = { type: 'member', ...(msg || {}), state: (msg && msg.state) || 'none' };
+  lastOverlay = m.state === 'none' ? null : m;
+  if (server) server.broadcast(m);
+}
 
 // ---- จอลูกค้าแบบแสดงรายการสินค้า (โมดูล custdisplay) ใช้เซิร์ฟเวอร์จอเดียวกัน ----
 // เซิร์ฟเวอร์เปิดเมื่ออย่างใดอย่างหนึ่งต้องใช้ ('qr' = QR ล็อกยอด, 'cd' = custdisplay) ปิดเมื่อไม่มีใครใช้
@@ -50,7 +57,7 @@ function acquireServer(who) {
     serverUsers.add(who);
     if (server && serverPort !== cfg.displayPort) { try { await server.stop(); } catch (e) { /* ignore */ } server = null; } // เปลี่ยนพอร์ต
     if (!server) {
-      const s = createDisplayServer({ port: cfg.displayPort, getLastMessage: () => lastMsg, assetsDir: __dirname, adsDir: path.join(ctx.app.getPath('userData'), 'ads') });
+      const s = createDisplayServer({ port: cfg.displayPort, getLastMessage: () => lastMsg, getExtraMessages: () => (lastOverlay ? [lastOverlay] : []), assetsDir: __dirname, adsDir: path.join(ctx.app.getPath('userData'), 'ads') });
       try { await s.start(); server = s; serverPort = cfg.displayPort; } catch (e) { console.warn('[qrlock] display server failed:', e && e.message); server = null; }
     }
     return server ? serverPort : null;
@@ -373,4 +380,4 @@ function trayItems() {
     cfg.enabled = true; saveConfig(); await start();
   } }];
 }
-module.exports = { init, shutdown, trayItems, showCart, enableCartDisplay };
+module.exports = { init, shutdown, trayItems, showCart, enableCartDisplay, showOverlay };

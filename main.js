@@ -353,6 +353,7 @@ app.whenReady().then(() => {
       member.init({
         app, ipcMain, BrowserWindow,
         renderQr: (c) => require('./fortune/slip-renderer').renderMemberQr(c, buildEscPosRaster),
+        showOverlay: (m) => { try { if (qrlock && qrlock.showOverlay) qrlock.showOverlay(m); } catch (e) { /* ignore */ } },
         onChange: () => { try { refreshTrayMenu(); } catch (e) { /* ignore */ } }
       });
     }
@@ -364,7 +365,11 @@ app.whenReady().then(() => {
 
   try { if (qrlock) qrlock.init({ app, onChange: () => { try { refreshTrayMenu(); } catch (e) { /* ignore */ } } }); } catch (e) { console.warn('[qrlock] init failed:', e && e.message); }
 
-  try { if (custdisplay && qrlock) custdisplay.init({ app, qrlock, onChange: () => { try { refreshTrayMenu(); } catch (e) { /* ignore */ } } }); } catch (e) { console.warn('[custdisplay] init failed:', e && e.message); }
+  // จอลูกค้า → ระบบสมาชิก: รู้ว่าลูกค้าอยู่หน้าเคาน์เตอร์ (มีรายการ) เพื่อโชว์ QR ยืนยันสมาชิก — ส่วนอื่นของ qrlock เหมือนเดิม
+  const qrlockForCart = qrlock && member ? Object.assign(Object.create(qrlock), {
+    showCart: (m) => { qrlock.showCart(m); try { member.onCart(m); } catch (e) { /* ignore */ } }
+  }) : qrlock;
+  try { if (custdisplay && qrlock) custdisplay.init({ app, qrlock: qrlockForCart, onChange: () => { try { refreshTrayMenu(); } catch (e) { /* ignore */ } } }); } catch (e) { console.warn('[custdisplay] init failed:', e && e.message); }
 
   try {
     if (catalog) catalog.init({ app, getMainWindow: () => mainWindow, userDataDir: app.getPath('userData'), config: {} });

@@ -6,12 +6,15 @@
 // การทำงานกับ fortune-main.handleBatch (ก่อนตัดกระดาษ):
 //   wantsBills()        → true ถ้าเปิดและตั้งค่าครบ (fortune-main จะดึงบิลจาก bill-source ให้)
 //   partForBills(bills) → สร้าง receiptId (ในเครื่อง ไม่รอเน็ต), เข้าคิวส่งขึ้น Worker, คืน Buffer QR ที่จะพิมพ์ต่อท้าย
+//                         ลูกค้ายืนยันที่จอลูกค้าไว้ → แนบ sessionId กับบิลแรก → Worker ผูกบิล + ส่งเข้าแชท LINE
+// จากจอลูกค้า (main.js): onCart(msg) บอกว่าลูกค้าอยู่หน้าเคาน์เตอร์ไหม → จอโชว์ QR ยืนยันสมาชิก
 const fs = require('fs');
 const path = require('path');
 const core = require('./receipt-core');
 const config = require('./config');
 const { createOutbox } = require('./outbox');
 const { createClient } = require('./client');
+const { createSessionManager } = require('./session');
 
 const MAX_QR_PER_BATCH = 3;
 const SEND_EVERY_MS = 5000;
@@ -25,6 +28,8 @@ let sendTimer = null, sending = false;
 let lastSend = { at: 0, ok: null, error: null };
 let lastReceipt = null;
 let settingsWin = null;
+let sessions = null;  // ยืนยันสมาชิกที่จอลูกค้า
+let lastMember = null; // ผลล่าสุดของบิลที่ผูกกับสมาชิก (ให้หน้าตั้งค่าแสดง)
 
 function log(line) { try { if (ctx && ctx.log) ctx.log('[member] ' + line); else console.log('[member] ' + line); } catch (e) { /* ignore */ } }
 function changed() { try { if (ctx && ctx.onChange) ctx.onChange(); } catch (e) { /* ignore */ } try { if (settingsWin && !settingsWin.isDestroyed()) settingsWin.webContents.send('member:state', getState()); } catch (e) { /* ignore */ } }
@@ -41,6 +46,8 @@ async function partForBills(bills) {
   const out = { bufs: [], receipts: [] };
   if (!wantsBills() || !Array.isArray(bills) || !bills.length) return out;
   const now = Date.now();
+  let sess = null; // ลูกค้าที่ยืนยันที่จอ — ผูกกับบิลแรกที่มีเลขบิลเท่านั้น
+  try { sess = sessions && bills.some((b) => b && b.billNo) ? sessions.consume() : null; } catch (e) { sess = null; }
   for (const bill of bills.slice(0, MAX_QR_PER_BATCH)) {
     try {
       if (!bill || !bill.billNo) { log('bill without billNo → skip'); continue; }
@@ -48,7 +55,9 @@ async function partForBills(bills) {
       receiptMap = r.map;
       writeJson(mapFile, receiptMap);
       const payload = core.billToPayload(bill, { receiptId: r.receiptId, branch: cfg.branch, posId: cfg.posId || null, issuedAt: now });
-      if (!r.reused) outbox.enqueue(payload);
+      if (sess) { payload.sessionId = sess.sessionId; log(`receipt ${r.receiptId} → member ${sess.nickname} (session ${sess.sessionId})`); }
+      if (!r.reused || sess) outbox.enqueue(payload);
+      sess = null;
       const url = core.receiptUrl(r.receiptId, cfg);
       const info = { receiptId: r.receiptId, url, reused: r.reused, mismatch: payload.mismatch, total: payload.total, at: now };
       out.receipts.push(info);
@@ -71,11 +80,23 @@ async function drain() {
   try {
     for (const e of outbox.ready()) {
       const res = await client.sendReceipt(e.payload);
-      if (res.kind === 'ok') { outbox.done(e.payload.receiptId, e.payload); lastSend = { at: Date.now(), ok: true, error: null }; }
-      else if (res.kind === 'permanent') { outbox.done(e.payload.receiptId); log(`receipt ${e.payload.receiptId} rejected: ${res.error}`); lastSend = { at: Date.now(), ok: false, error: 'Worker ไม่รับบิล: ' + res.error }; }
+      if (res.kind === 'ok') {
+        outbox.done(e.payload.receiptId, e.payload); lastSend = { at: Date.now(), ok: true, error: null };
+        if (e.payload.sessionId) memberResult(e.payload, res.data && res.data.member);
+      }
+      else if (res.kind === 'permanent') {
+        outbox.done(e.payload.receiptId); log(`receipt ${e.payload.receiptId} rejected: ${res.error}`); lastSend = { at: Date.now(), ok: false, error: 'Worker ไม่รับบิล: ' + res.error };
+        if (e.payload.sessionId) memberResult(e.payload, null);
+      }
       else { outbox.fail(e.payload.receiptId); lastSend = { at: Date.now(), ok: false, error: res.kind === 'auth' ? 'Shop Key ไม่ถูกต้อง' : res.error }; break; }
     }
   } catch (e) { log('drain error: ' + (e && e.message)); } finally { sending = false; changed(); }
+}
+function memberResult(payload, member) {
+  const m = member || { bound: false, reason: 'rejected' };
+  lastMember = { at: Date.now(), receiptId: payload.receiptId, nickname: m.nickname || null, bound: !!m.bound, pushed: !!m.pushed, reason: m.reason || null };
+  log(`member ${payload.receiptId}: bound=${lastMember.bound} pushed=${lastMember.pushed}${lastMember.reason ? ' (' + lastMember.reason + ')' : ''}`);
+  try { if (sessions) sessions.onResult(payload.sessionId, member); } catch (e) { /* ignore */ }
 }
 function kick() { setTimeout(() => { drain().catch(() => {}); }, 50); }
 
@@ -83,7 +104,7 @@ function kick() { setTimeout(() => { drain().catch(() => {}); }, 50); }
 function getState() {
   const ready = config.readiness(cfg);
   const { shopKey, ...rest } = cfg;
-  return { config: { ...rest, hasShopKey: !!shopKey }, ready: ready.ready, missing: ready.missing, pending: outbox ? outbox.size() : 0, lastSend, lastReceipt };
+  return { config: { ...rest, hasShopKey: !!shopKey }, ready: ready.ready, missing: ready.missing, pending: outbox ? outbox.size() : 0, lastSend, lastReceipt, lastMember, session: sessions ? sessions.state() : null };
 }
 
 // next.shopKey: undefined/'' = คงค่าเดิม (หน้าตั้งค่าไม่ส่ง key เดิมกลับไปแสดง)
@@ -98,6 +119,7 @@ function applyConfig(next) {
   cfg = config.normalizeConfig(merged);
   writeJson(cfgFile, cfg);
   if (cfg.enabled) { if (outbox) outbox.resetBackoff(); kick(); }
+  try { if (sessions) sessions.configChanged(); } catch (e) { /* ignore */ }
   changed();
   return { ok: true, state: getState() };
 }
@@ -124,7 +146,23 @@ function openSettings() {
 function trayItems() {
   const s = cfg.enabled ? (config.readiness(cfg).ready ? 'เปิด' : 'ตั้งค่าไม่ครบ') : 'ปิด';
   const p = outbox && outbox.size() ? ` · ค้างส่ง ${outbox.size()}` : '';
-  return [{ label: `🪪 สมาชิก LINE: ${s}${p}`, click: () => { try { openSettings(); } catch (e) { /* ignore */ } } }];
+  const items = [{ label: `🪪 สมาชิก LINE: ${s}${p}`, click: () => { try { openSettings(); } catch (e) { /* ignore */ } } }];
+  const st = sessions ? sessions.state() : null;
+  if (st && st.phase === 'confirmed') items.push({ label: `❌ ยกเลิกสมาชิกที่ยืนยันไว้ (คุณ ${st.nickname})`, click: () => { cancelSession(); } });
+  return items;
+}
+
+// แคชเชียร์ยกเลิก (ลูกค้าเลิกซื้อ / ยืนยันผิดคน) — บิลถัดไปจะไม่เข้า LINE ของคนนั้น
+function cancelSession() { try { const had = sessions && sessions.cancel(); if (had) log('session cancelled by cashier'); changed(); return !!had; } catch (e) { return false; } }
+
+// จอลูกค้า (custdisplay → qrlock.showCart): มีรายการ/กำลังจ่าย = ลูกค้าอยู่หน้าเคาน์เตอร์
+function onCart(msg) {
+  try {
+    if (!sessions || !msg) return;
+    const t = msg.type;
+    if (t === 'cart' || t === 'pay') sessions.setCartActive(true);
+    else if (t === 'idle' || t === 'thanks') sessions.setCartActive(false);
+  } catch (e) { /* จอ/สมาชิกพังไม่กระทบ */ }
 }
 
 function init(context) {
@@ -136,17 +174,22 @@ function init(context) {
   receiptMap = readJson(mapFile, {}) || {};
   outbox = createOutbox(path.join(dir, 'member-outbox.json')).load();
   client = createClient({ getConfig: () => cfg, fetchFn: ctx.fetch || globalThis.fetch });
+  sessions = createSessionManager({
+    client, getConfig: () => cfg, log,
+    showOverlay: (m) => { try { if (ctx.showOverlay) ctx.showOverlay(m); } catch (e) { /* ignore */ } changed(); }
+  });
   sendTimer = setInterval(() => { drain().catch(() => {}); }, SEND_EVERY_MS);
   if (sendTimer.unref) sendTimer.unref();
   if (ctx.ipcMain) {
     ctx.ipcMain.handle('member:get-state', () => { try { return getState(); } catch (e) { return null; } });
     ctx.ipcMain.handle('member:set-config', (_e, next) => { try { return applyConfig(next); } catch (e) { return { ok: false, error: e && e.message, state: getState() }; } });
     ctx.ipcMain.handle('member:test', async () => { try { return await testConnection(); } catch (e) { return { ok: false, error: e && e.message }; } });
+    ctx.ipcMain.handle('member:cancel-session', () => ({ ok: cancelSession() }));
     ctx.ipcMain.handle('member:retry', () => { try { if (outbox) outbox.resetBackoff(); kick(); } catch (e) { /* ignore */ } return { ok: true }; });
   }
   log(`init enabled=${cfg.enabled} branch=${cfg.branch || '-'} pending=${outbox.size()}`);
 }
 
-function shutdown() { try { if (sendTimer) clearInterval(sendTimer); if (outbox) outbox.flush(); } catch (e) { /* ignore */ } }
+function shutdown() { try { if (sessions) sessions.shutdown(); } catch (e) { /* ignore */ } try { if (sendTimer) clearInterval(sendTimer); if (outbox) outbox.flush(); } catch (e) { /* ignore */ } }
 
-module.exports = { init, shutdown, wantsBills, partForBills, trayItems, openSettings, getState, applyConfig, _drain: drain };
+module.exports = { init, shutdown, wantsBills, partForBills, onCart, cancelSession, trayItems, openSettings, getState, applyConfig, _drain: drain, _sessions: () => sessions };

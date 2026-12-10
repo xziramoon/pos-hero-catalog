@@ -12,8 +12,8 @@ const DEFAULTS = Object.freeze({
   qrMode: 'liff',          // 'liff' | 'chat'
   liffId: '',
   oaId: '',                // LINE OA ID เช่น @abc1234
-  printQr: true,           // พิมพ์ QR ท้ายบิล
-  showOnDisplay: true,     // โชว์ QR บนจอลูกค้า
+  displayConfirm: true,    // ลูกค้ายืนยันสมาชิกที่จอลูกค้า → บิลเข้าแชท LINE เอง (ต้องเปิดจอลูกค้าแสดงรายการ)
+  printQr: false,          // พิมพ์ QR รับใบเสร็จท้ายบิล (ทางสำรอง ค่าเริ่มต้นปิด)
   displaySeconds: 60,
   scanHotkey: 'Ctrl+Alt+M' // ปุ่มลัดหน้าต่างสแกนสมาชิก/คูปอง (ตั้งเองได้, '' = ปิด)
 });
@@ -61,8 +61,8 @@ function normalizeConfig(c) {
     qrMode: o.qrMode === 'chat' ? 'chat' : 'liff',
     liffId: str(o.liffId, 64),
     oaId: str(o.oaId, 40),
-    printQr: o.printQr !== false,
-    showOnDisplay: o.showOnDisplay !== false,
+    displayConfirm: o.displayConfirm !== false,
+    printQr: o.printQr === true,
     displaySeconds: Number.isFinite(secs) && secs >= 10 && secs <= 600 ? Math.round(secs) : DEFAULTS.displaySeconds,
     scanHotkey: hk.ok ? hk.accelerator : DEFAULTS.scanHotkey
   };
@@ -74,8 +74,8 @@ function readiness(cfg) {
   if (!cfg.branch) missing.push('รหัสสาขา');
   if (!cfg.workerUrl) missing.push('URL ของ Worker');
   if (!cfg.shopKey) missing.push('Shop Key');
-  if (cfg.qrMode === 'liff' && !cfg.liffId) missing.push('LIFF ID');
-  if (cfg.qrMode === 'chat' && !cfg.oaId) missing.push('LINE OA ID');
+  if ((cfg.displayConfirm || (cfg.printQr && cfg.qrMode === 'liff')) && !cfg.liffId) missing.push('LIFF ID');
+  if (cfg.printQr && cfg.qrMode === 'chat' && !cfg.oaId) missing.push('LINE OA ID');
   return { ready: cfg.enabled && !missing.length, missing };
 }
 

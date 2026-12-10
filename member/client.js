@@ -30,6 +30,10 @@ function createClient({ getConfig, fetchFn = globalThis.fetch }) {
   }
   return {
     sendReceipt: (payload) => call('/member/api/receipts', { method: 'POST', body: payload }),
+    // ยืนยันสมาชิกที่จอลูกค้า
+    createSession: ({ posId } = {}) => call('/member/api/sessions', { method: 'POST', body: { posId: posId || null } }),
+    sessionStatus: (id) => call('/member/api/sessions/' + encodeURIComponent(id)),
+    cancelSession: (id) => call('/member/api/sessions/' + encodeURIComponent(id) + '/cancel', { method: 'POST', body: {} }),
     health: () => call('/health')
   };
 }
