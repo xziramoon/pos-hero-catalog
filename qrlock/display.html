@@ -64,7 +64,14 @@ body.nw #app{display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns
 #app .s-items{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto;grid-template-areas:"hd" "list" "latest" "tot"}
 #app .list{grid-area:list;position:relative;display:flex;flex-direction:column;justify-content:flex-end;padding:0 calc(14 * var(--u)) calc(8 * var(--u));overflow:hidden}
 #app .wm{position:absolute;left:0;right:0;top:calc(28 * var(--u));text-align:center;font-size:calc(120 * var(--u));font-weight:800;color:#f5e6c6;line-height:1;pointer-events:none}
-#app .rows{position:relative;display:flex;flex-direction:column}
+#app .rows{position:relative;display:flex;flex-direction:column;flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch}
+#app .rows>*{flex:none}
+#app .rows::-webkit-scrollbar{width:calc(6 * var(--u))}
+#app .rows::-webkit-scrollbar-track{background:transparent}
+#app .rows::-webkit-scrollbar-thumb{background:var(--gold-dark);border-radius:999px}
+#app .more{display:none;position:absolute;top:calc(6 * var(--u));left:50%;transform:translateX(-50%);z-index:2;align-items:center;gap:calc(6 * var(--u));font-size:calc(13 * var(--u));font-weight:700;color:var(--red-dark);background:#f6e3bd;border:calc(1 * var(--u)) solid var(--gold-dark);border-radius:999px;padding:calc(4 * var(--u)) calc(12 * var(--u));box-shadow:0 calc(2 * var(--u)) calc(6 * var(--u)) rgba(0,0,0,.18);white-space:nowrap}
+#app .more.on{display:flex}
+#app .more svg{width:calc(14 * var(--u));height:calc(14 * var(--u))}
 #app .row{display:flex;gap:calc(10 * var(--u));align-items:flex-start;padding:calc(10 * var(--u)) 0;border-bottom:calc(1 * var(--u)) solid var(--line)}
 #app .row .no{flex:none;width:calc(20 * var(--u));font-size:calc(13 * var(--u));font-weight:700;color:#8a5a2b;padding-top:calc(2 * var(--u))}
 #app .row .mid{flex:1;min-width:0}
@@ -532,10 +539,9 @@ function items(d) {
   const last = list[list.length - 1];
   const sum = list.reduce((s, it) => s + lineAmt(it), 0);
   const mismatch = d.mismatch ?? Math.abs(sum - d.total) > 0.005;
-  const maxOlder = isTablet() ? 4 : (isLandscape() ? 3 : 4);
   const older = mismatch ? [] : list.slice(0, -1);
-  const shown = older.slice(-maxOlder);
-  const hidden = older.length - shown.length;
+  const shown = older; // รายการก่อนหน้าทั้งหมด — พื้นที่ไม่พอให้ปัดเลื่อนดูได้ (เริ่มที่ล่างสุด = ใหม่สุด)
+  const hidden = 0;
   const pieces = list.reduce((s, it) => s + (Number.isInteger(+it.qty) ? +it.qty : 1), 0);
   const count = mismatch ? 'ยอดจาก POS' : `${list.length} รายการ · ${pieces} ชิ้น`;
   const rows = shown.map((it, i) => itemRow(it, hidden + i + 1)).join('');
@@ -627,20 +633,27 @@ function fitText(el) {
   };
   for (let s = 1; over() && s > 0.35;) { s *= 0.92; kids.forEach((k, i) => { k.style.fontSize = (base[i] * s) + 'px'; }); }
 }
+// รายการก่อนหน้าเลื่อนดูได้ด้วยการปัดนิ้ว/ล้อเมาส์: เริ่มที่ล่างสุด (ใหม่สุด) + ป้าย "ก่อนหน้าอีก N รายการ" บอกว่ามีข้างบน (แตะ = เลื่อนขึ้น)
 function trimRows(app) {
   const list = app.querySelector('.s-items .list'), rows = list && list.querySelector('.rows');
   if (!rows) return;
-  const ls = getComputedStyle(list);
-  const avail = () => list.clientHeight - parseFloat(ls.paddingTop) - parseFloat(ls.paddingBottom);
-  const need = () => [...list.children].reduce((h, c) => h + (getComputedStyle(c).position === 'absolute' ? 0 : c.offsetHeight), 0);
-  let n = +rows.dataset.hidden || 0;
-  while (need() > avail() + 1) {
-    const r = rows.querySelector('.row'); if (!r) break;
-    r.remove(); n++;
-    let chip = rows.querySelector('.chip');
-    if (!chip) { chip = document.createElement('div'); chip.className = 'chip'; chip.innerHTML = ICON_UP + '<span></span>'; rows.prepend(chip); }
-    chip.querySelector('span').textContent = `ก่อนหน้าอีก ${n} รายการ`;
+  let more = list.querySelector('.more');
+  if (!more) {
+    more = document.createElement('div'); more.className = 'more'; more.innerHTML = ICON_UP + '<span></span>'; list.appendChild(more);
+    more.addEventListener('click', () => { try { rows.scrollBy({ top: -rows.clientHeight * 0.8, behavior: 'smooth' }); } catch (e) { rows.scrollTop -= rows.clientHeight * 0.8; } });
+    // ล็อกที่ล่างสุด (ใหม่สุด) จนกว่าลูกค้าจะปัดขึ้นเอง; พื้นที่เปลี่ยน (แถบยอดรวม/QR โผล่ ฟอนต์โหลดเสร็จ) ก็ยังตามลงล่างสุด
+    rows.__pin = true;
+    rows.addEventListener('scroll', () => { rows.__pin = rows.scrollHeight - rows.clientHeight - rows.scrollTop < 6; upd(); }, { passive: true });
+    try { new ResizeObserver(() => { if (rows.__pin) rows.scrollTop = rows.scrollHeight; upd(); }).observe(rows); } catch (e) { /* เบราว์เซอร์เก่า: ไม่ตามขนาด */ }
   }
+  const upd = () => {
+    let n = 0;
+    for (const r of rows.querySelectorAll('.row')) { if (r.offsetTop + r.offsetHeight <= rows.scrollTop + 4) n++; else break; }
+    more.classList.toggle('on', n > 0);
+    more.querySelector('span').textContent = `ก่อนหน้าอีก ${n} รายการ`;
+  };
+  if (!rows.dataset.init) { rows.dataset.init = '1'; rows.scrollTop = rows.scrollHeight; }
+  upd();
 }
 // พื้นที่สูงไม่พอ (เช่นแถบเบราว์เซอร์กินจอ): โฆษณาข้างการ์ดเหลือเล็กเกินไปก็ซ่อน, หน้าขอบคุณ/ต้อนรับย่อมาสคอตลงจนพอดี
 function fitHeight(app) {
