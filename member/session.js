@@ -2,7 +2,8 @@
 // ยืนยันสมาชิกที่จอลูกค้า — ตัวคุมสถานะ (ไม่พึ่ง Electron; เวลา/ตัวจับเวลา/เครือข่ายส่งเข้ามา เทสต์ได้)
 //
 //   ตะกร้ามีของ (cartActive) → ขอ session จาก Worker → จอลูกค้าโชว์ QR (state 'qr')
-//   ลูกค้าสแกนด้วย LINE + กดยืนยัน → poll เห็น confirmed → จอขึ้น "✓ คุณ X บิลนี้จะส่งเข้า LINE"
+//   ลูกค้าสแกนด้วย LINE + กดยืนยัน → poll เห็น confirmed → จอขึ้น "✓ ส่งเข้า LINE" (ไม่โชว์ชื่อ — คนอื่นในร้านเห็นจอ)
+//   หรือแคชเชียร์พิมพ์เบอร์โทรลูกค้า (confirmByPhone) → ยืนยันแล้วทันที ผลเหมือนสแกน QR
 //   บิลพิมพ์ → consume() คืน sessionId ให้แนบกับบิล → ผลส่ง (onResult) → "ส่งเข้า LINE แล้ว"
 //
 // กันบิลผิดคน: ยืนยันแล้วแต่ตะกร้าว่าง (ลูกค้าเลิกซื้อ) เกิน idleCancelMs โดยไม่มีบิล → ยกเลิกเอง
@@ -23,6 +24,7 @@ function createSessionManager({ client, getConfig, showOverlay, log = () => {}, 
   let gen = 0; // กันผลของคำขอเก่ามาทับสถานะใหม่
 
   const cfgOk = () => { try { const c = getConfig(); return !!(c && c.enabled && c.displayConfirm && c.branch && c.workerUrl && c.shopKey && c.liffId); } catch (e) { return false; } };
+  const phoneOk = () => { try { const c = getConfig(); return !!(c && c.enabled && c.displayConfirm && c.branch && c.workerUrl && c.shopKey); } catch (e) { return false; } };
   const show = (m) => { try { showOverlay(m); } catch (e) { /* จอพังไม่กระทบ */ } };
   const urlFor = (id) => `https://liff.line.me/${getConfig().liffId}/j?s=${encodeURIComponent(id)}`;
   function clearAll() { for (const t of [pollT, rotateT, idleT, retryT]) if (t) clearTimer(t); pollT = rotateT = idleT = retryT = null; }
@@ -63,7 +65,7 @@ function createSessionManager({ client, getConfig, showOverlay, log = () => {}, 
       if (rotateT) { clearTimer(rotateT); rotateT = null; }
       s = { phase: 'confirmed', id, nickname: r.data.nickname || 'ลูกค้า', at: now() };
       log(`session ${id} confirmed by ${s.nickname}`);
-      show({ state: 'confirmed', nickname: s.nickname });
+      show({ state: 'confirmed' });
       if (!cartActive) armIdleCancel();
       return;
     }
@@ -105,7 +107,7 @@ function createSessionManager({ client, getConfig, showOverlay, log = () => {}, 
       const { id, nickname } = s;
       clearAll(); gen++;
       s = { phase: 'sending', id, nickname };
-      show({ state: 'sending', nickname });
+      show({ state: 'sending' });
       flashT = setTimer(() => { flashT = null; if (s.phase === 'sending' && s.id === id) { show({ state: 'queued', hideAfterMs: SENT_SHOW_MS }); s = { phase: 'off' }; if (cartActive) create().catch(() => {}); } }, QUEUED_AFTER_MS);
       return { sessionId: id, nickname };
     },
@@ -118,9 +120,26 @@ function createSessionManager({ client, getConfig, showOverlay, log = () => {}, 
       if (!member || !member.bound) state = 'queued';
       else if (member.reason === 'review') state = 'review';
       // เกินโควตา/ยังไม่เป็นเพื่อน: ยังบอกลูกค้าว่าเรียบร้อย (ใบเสร็จอยู่ใน "ใบเสร็จของฉัน")
-      show({ state, nickname, hideAfterMs: SENT_SHOW_MS });
+      show({ state, hideAfterMs: SENT_SHOW_MS });
       s = { phase: 'off' };
       if (cartActive) setTimer(() => { if (s.phase === 'off' && cartActive) create().catch(() => {}); }, SENT_SHOW_MS);
+    },
+    // แคชเชียร์พิมพ์เบอร์ลูกค้า → { ok:true, nickname } (ให้แคชเชียร์เช็กว่าถูกคน) | { ok:false, reason: not_found|bad_phone|limited|auth|offline|not_ready }
+    // QR ที่รออยู่/คนที่ยืนยันไว้ก่อนหน้าที่ยังไม่ใช้กับบิล ถูกแทนที่ (Worker ยกเลิกฝั่งมันให้แล้ว) · ไม่ log เบอร์
+    async confirmByPhone(phone) {
+      if (!phoneOk()) return { ok: false, reason: 'not_ready' };
+      const r = await client.sessionByPhone({ posId: getConfig().posId || null, phone });
+      const d = r.data || {};
+      if (r.kind === 'ok' && d.status === 'ok' && d.sessionId) {
+        clearAll(); gen++;
+        s = { phase: 'confirmed', id: d.sessionId, nickname: d.nickname || 'ลูกค้า', at: now(), via: 'phone' };
+        log(`session ${s.id} confirmed by phone (${s.nickname})`);
+        show({ state: 'confirmed' });
+        if (!cartActive) armIdleCancel();
+        return { ok: true, nickname: s.nickname };
+      }
+      if (r.kind === 'ok') return { ok: false, reason: d.status || 'error' };
+      return { ok: false, reason: r.kind === 'auth' ? 'auth' : 'offline', error: r.error };
     },
     cancel() { const id = s.id; const had = s.phase !== 'off'; reset(); if (id) client.cancelSession(id).catch(() => {}); return had; },
     configChanged() { if (!cfgOk()) { if (s.phase !== 'off') this.cancel(); } else if (cartActive && s.phase === 'off') create().catch(() => {}); },

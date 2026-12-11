@@ -67,6 +67,7 @@ const fakeFetch = async (url, o) => {
   fetchCalls.push({ url, o, body });
   let data = { ok: fetchStatus < 300, error: 'x', message: 'ข้อความ' };
   if (fetchStatus < 300 && url.endsWith('/member/api/sessions')) data = { sessionId: 'SESSAAAA22', expiresAt: Date.now() + 180000 };
+  else if (fetchStatus < 300 && url.endsWith('/member/api/sessions/by-phone')) data = body.phone === '0812345678' ? { status: 'ok', sessionId: 'SESSPHON22', nickname: 'พี่เอ' } : { status: 'not_found' };
   else if (fetchStatus < 300 && url.endsWith('/member/api/sessions/SESSAAAA22')) data = sessionConfirmed ? { status: 'confirmed', nickname: 'พี่เอ' } : { status: 'waiting' };
   else if (fetchStatus < 300 && url.endsWith('/member/api/receipts')) data = { ok: true, receiptId: body.receiptId, member: body.sessionId ? { bound: true, pushed: true, nickname: 'พี่เอ' } : null };
   return { ok: fetchStatus < 300, status: fetchStatus, json: async () => data };
@@ -227,7 +228,8 @@ const run = async (name, fn) => { await fn(); n++; console.log('PASS ' + name); 
     assert.ok(qr && qr.url === 'https://liff.line.me/1234567890-TestLiff/j?s=SESSAAAA22', JSON.stringify(overlays));
     sessionConfirmed = true;
     await sleep(2700); // poll ทุก 2.5 วิ
-    assert.ok(overlays.some((o) => o.state === 'confirmed' && o.nickname === 'พี่เอ'), JSON.stringify(overlays));
+    assert.ok(overlays.some((o) => o.state === 'confirmed'), JSON.stringify(overlays));
+    assert.ok(!overlays.some((o) => 'nickname' in o), 'จอลูกค้าห้ามโชว์ชื่อ: ' + JSON.stringify(overlays));
     member.onCart({ type: 'pay', due: 150 });
     await putBill(dir, 'WR251210-90', 150, ITEMS);
     await batch(['document']);
@@ -250,6 +252,43 @@ const run = async (name, fn) => { await fn(); n++; console.log('PASS ' + name); 
     await putBill(dir, 'WR251210-92', 150, ITEMS); await batch(['document']); await sleep(200);
     const second = fetchCalls.filter((c) => c.url.endsWith('/member/api/receipts')).find((c) => c.body.billNo === 'WR251210-92');
     assert.ok(second && !second.body.sessionId, JSON.stringify(second && second.body));
+  });
+
+  await run('พิมพ์เบอร์สมาชิกที่เคาน์เตอร์ → จอขึ้น "ส่งเข้า LINE" (ไม่มีชื่อ) → บิลแนบ session จากเบอร์', async () => {
+    const dir = setup({ memberCfg: MEMBER_DISPLAY });
+    member.onCart({ type: 'cart', items: [{ id: 'a' }], total: 150 }); await sleep(30);
+    assert.ok(overlays.some((o) => o.state === 'qr'), 'มี QR รออยู่ก่อน');
+    const bad = await member.submitPhone('12345');
+    assert.strictEqual(bad.ok, false); assert.ok(/10 หลัก/.test(bad.message));
+    assert.ok(!fetchCalls.some((c) => c.url.endsWith('/by-phone')), 'เบอร์ผิดรูปแบบไม่ยิงขึ้น Worker');
+    const nf = await member.submitPhone('0899999999');
+    assert.strictEqual(nf.ok, false); assert.ok(/ไม่พบเบอร์/.test(nf.message));
+    assert.notStrictEqual(overlays[overlays.length - 1].state, 'confirmed', 'ไม่พบ = ไม่เปลี่ยนจอ');
+    const ok = await member.submitPhone('081-234-5678');
+    assert.deepStrictEqual(ok, { ok: true, nickname: 'พี่เอ' }); // แคชเชียร์เห็นชื่อ
+    assert.deepStrictEqual(overlays[overlays.length - 1], { state: 'confirmed' }); // จอลูกค้าไม่เห็น
+    assert.ok(fetchCalls.filter((c) => c.url.endsWith('/by-phone')).pop().body.phone === '0812345678', 'ส่งเบอร์ที่ทำให้เป็นรูปแบบมาตรฐานแล้ว');
+    member.onCart({ type: 'pay', due: 150 });
+    await putBill(dir, 'WR251210-93', 150, ITEMS); await batch(['document']); await sleep(200);
+    const call = fetchCalls.find((c) => c.url.endsWith('/member/api/receipts'));
+    assert.ok(call && call.body.sessionId === 'SESSPHON22', JSON.stringify(call && call.body));
+    assert.strictEqual(overlays[overlays.length - 1].state, 'sent');
+    assert.ok(!overlays.some((o) => 'nickname' in o), 'จอลูกค้าห้ามโชว์ชื่อ: ' + JSON.stringify(overlays));
+    assert.ok(!JSON.stringify(call.body).includes('0812345678'), 'เบอร์ไม่ติดไปกับบิล');
+  });
+
+  await run('ปิดยืนยันที่จอ/ระบบปิด → พิมพ์เบอร์ไม่ได้ ไม่ยิง Worker', async () => {
+    setup({ memberCfg: MEMBER_ON }); // displayConfirm: false
+    const r = await member.submitPhone('0812345678');
+    assert.strictEqual(r.ok, false); assert.ok(/ปิดอยู่|ไม่ครบ/.test(r.message));
+    assert.ok(!fetchCalls.some((c) => c.url.endsWith('/by-phone')));
+  });
+
+  await run('เน็ตหลุดตอนพิมพ์เบอร์ → บอกแคชเชียร์ ไม่ค้าง', async () => {
+    setup({ memberCfg: MEMBER_DISPLAY });
+    fetchStatus = 503;
+    const r = await member.submitPhone('0812345678');
+    assert.strictEqual(r.ok, false); assert.ok(/เชื่อมต่อ/.test(r.message), r.message);
   });
 
   member.shutdown();

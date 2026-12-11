@@ -97,6 +97,17 @@ t('receiptForBill: บิลเดิม = receiptId เดิม, เก่า�
 });
 
 // ---------- config / ปุ่มลัด ----------
+t('normalizePhone: รับรูปแบบที่คนพิมพ์จริง ปฏิเสธที่ผิด (ตรงกับ Worker)', () => {
+  const R = require('../member/receipt-core');
+  for (const s of ['0812345678', '081-234-5678', '081 234 5678', '(081)2345678', '+66812345678', '66812345678', '๐๘๑๒๓๔๕๖๗๘']) assert.strictEqual(R.normalizePhone(s), '0812345678', s);
+  for (const s of ['', null, undefined, '12345', '0212345678', '081234567', '08123456789', 'abcdefghij']) assert.strictEqual(R.normalizePhone(s), null, String(s));
+});
+t('phoneHotkey: ค่าเริ่มต้น Ctrl+Alt+P, ตั้งเองได้, ผิด→กลับค่าเริ่มต้น, ว่าง=ปิด', () => {
+  assert.strictEqual(K.normalizeConfig(null).phoneHotkey, 'Ctrl+Alt+P');
+  assert.strictEqual(K.normalizeConfig({ phoneHotkey: 'ctrl+alt+f9' }).phoneHotkey, 'Ctrl+Alt+F9');
+  assert.strictEqual(K.normalizeConfig({ phoneHotkey: 'F9' }).phoneHotkey, 'Ctrl+Alt+P');
+  assert.strictEqual(K.normalizeConfig({ phoneHotkey: '' }).phoneHotkey, '');
+});
 t('normalizeHotkey: ต้องมี Ctrl/Alt', () => {
   assert.deepStrictEqual(K.normalizeHotkey('ctrl+alt+m'), { ok: true, accelerator: 'Ctrl+Alt+M' });
   assert.deepStrictEqual(K.normalizeHotkey('Alt+F9'), { ok: true, accelerator: 'Alt+F9' });

@@ -15,7 +15,8 @@ const DEFAULTS = Object.freeze({
   displayConfirm: true,    // ลูกค้ายืนยันสมาชิกที่จอลูกค้า → บิลเข้าแชท LINE เอง (ต้องเปิดจอลูกค้าแสดงรายการ)
   printQr: false,          // พิมพ์ QR รับใบเสร็จท้ายบิล (ทางสำรอง ค่าเริ่มต้นปิด)
   displaySeconds: 60,
-  scanHotkey: 'Ctrl+Alt+M' // ปุ่มลัดหน้าต่างสแกนสมาชิก/คูปอง (ตั้งเองได้, '' = ปิด)
+  scanHotkey: 'Ctrl+Alt+M', // ปุ่มลัดหน้าต่างสแกนสมาชิก/คูปอง (ตั้งเองได้, '' = ปิด)
+  phoneHotkey: 'Ctrl+Alt+P' // ปุ่มลัดเปิดช่องพิมพ์เบอร์โทรสมาชิกที่เคาน์เตอร์ ('' = ปิด)
 });
 
 // ปุ่มลัดต้องมี Ctrl หรือ Alt: ปุ่มเดี่ยว (เช่น F9) เป็นปุ่มลัดทั้งเครื่อง จะไปแย่งปุ่มของ Sea & Hill
@@ -52,6 +53,7 @@ function normalizeConfig(c) {
   const url = str(o.workerUrl, 300).replace(/\/+$/, '');
   const secs = Number(o.displaySeconds);
   const hk = o.scanHotkey === undefined ? { ok: true, accelerator: DEFAULTS.scanHotkey } : normalizeHotkey(o.scanHotkey);
+  const pk = o.phoneHotkey === undefined ? { ok: true, accelerator: DEFAULTS.phoneHotkey } : normalizeHotkey(o.phoneHotkey);
   return {
     enabled: o.enabled === true,
     branch: isBranch(o.branch) ? o.branch : '',
@@ -64,7 +66,8 @@ function normalizeConfig(c) {
     displayConfirm: o.displayConfirm !== false,
     printQr: o.printQr === true,
     displaySeconds: Number.isFinite(secs) && secs >= 10 && secs <= 600 ? Math.round(secs) : DEFAULTS.displaySeconds,
-    scanHotkey: hk.ok ? hk.accelerator : DEFAULTS.scanHotkey
+    scanHotkey: hk.ok ? hk.accelerator : DEFAULTS.scanHotkey,
+    phoneHotkey: pk.ok ? pk.accelerator : DEFAULTS.phoneHotkey
   };
 }
 

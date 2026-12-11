@@ -709,12 +709,12 @@ try{speechSynthesis.onvoiceschanged=function(){}}catch(e){}
 function speak(){try{if(!window.speechSynthesis)return;var u=new SpeechSynthesisUtterance('เงินเข้าแล้วค่ะ');u.lang='th-TH';var v=thVoice();if(v)u.voice=v;u.rate=.95;u.pitch=1.1;u.volume=1;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
 // กล่องสมาชิก LINE: m.state = qr | confirmed | sending | sent | queued | review | none
 var MOT=null;function MO(m){var o=document.getElementById('mo');if(!o)return;clearTimeout(MOT);var s=m&&m.state,h='';
- if(s==='qr'&&m.url){try{var q=qrcode(0,'M');q.addData(m.url);q.make();h='<div class="q">'+q.createSvgTag({cellSize:4,margin:1,scalable:true})+'</div><div><div class="h">สมาชิก LINE</div><div class="s">สแกนด้วยแอป LINE<br>ตีบิลเสร็จ ใบเสร็จเข้าแชท</div></div>'}catch(x){h=''}}
- else if(s==='confirmed')h='<div class="tk">✓</div><div><div class="nm">'+'คุณ '+esc(m.nickname)+'</div><div class="s">'+'บิลนี้จะส่งเข้า LINE'+'</div></div>';
- else if(s==='sending')h='<div class="tk">⏳</div><div><div class="nm">'+'คุณ '+esc(m.nickname)+'</div><div class="s">'+'กำลังส่งใบเสร็จเข้า LINE'+'</div></div>';
- else if(s==='sent')h='<div class="tk">✓</div><div><div class="nm">'+'ส่งเข้า LINE แล้ว'+'</div><div class="s">'+'ขอบคุณค่ะ คุณ '+esc(m.nickname)+'</div></div>';
+ if(s==='qr'&&m.url){try{var q=qrcode(0,'M');q.addData(m.url);q.make();h='<div class="q">'+q.createSvgTag({cellSize:4,margin:1,scalable:true})+'</div><div><div class="h">สมาชิก LINE</div><div class="s">สแกนด้วยแอป LINE<br>หรือบอกเบอร์โทร</div></div>'}catch(x){h=''}}
+ else if(s==='confirmed')h='<div class="tk">✓</div><div><div class="nm">'+'ส่งเข้า LINE'+'</div></div>';
+ else if(s==='sending')h='<div class="tk">⏳</div><div><div class="nm">'+'กำลังส่งเข้า LINE'+'</div></div>';
+ else if(s==='sent')h='<div class="tk">✓</div><div><div class="nm">'+'ส่งเข้า LINE แล้ว'+'</div><div class="s">'+'ขอบคุณค่ะ'+'</div></div>';
  else if(s==='queued')h='<div class="tk">✓</div><div><div class="nm">'+'บันทึกแล้ว'+'</div><div class="s">'+'ใบเสร็จจะเข้า LINE เมื่อเน็ตกลับมา'+'</div></div>';
- else if(s==='review')h='<div class="tk">📞</div><div><div class="nm">'+'คุณ '+esc(m.nickname)+'</div><div class="s">'+'ร้านจะตรวจบิลก่อนส่งเข้า LINE'+'</div></div>';
+ else if(s==='review')h='<div class="tk">📞</div><div><div class="nm">'+'ร้านจะตรวจบิลก่อน'+'</div><div class="s">'+'แล้วส่งเข้า LINE'+'</div></div>';
  o.className=h?('on'+(s==='qr'?'':' ok')):'';o.innerHTML=h;
  if(h&&m.hideAfterMs)MOT=setTimeout(function(){MO({state:'none'})},m.hideAfterMs)}
 function connect(){clearTimeout(retry);if(ws){ws.onopen=ws.onmessage=ws.onclose=ws.onerror=null;try{ws.close()}catch(e){}}

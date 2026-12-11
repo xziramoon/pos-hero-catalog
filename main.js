@@ -351,7 +351,7 @@ app.whenReady().then(() => {
   try {
     if (member) {
       member.init({
-        app, ipcMain, BrowserWindow,
+        app, ipcMain, BrowserWindow, globalShortcut: require('electron').globalShortcut,
         renderQr: (c) => require('./fortune/slip-renderer').renderMemberQr(c, buildEscPosRaster),
         showOverlay: (m) => { try { if (qrlock && qrlock.showOverlay) qrlock.showOverlay(m); } catch (e) { /* ignore */ } },
         onChange: () => { try { refreshTrayMenu(); } catch (e) { /* ignore */ } }

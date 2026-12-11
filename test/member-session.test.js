@@ -32,7 +32,9 @@ function setup({ cfg = {}, createOk = true } = {}) {
     createOk,
     async createSession() { calls.push('create'); if (!client.createOk) return { kind: 'retry', error: 'offline' }; const id = 'SESS' + String(++seq).padStart(6, 'A').replace(/[^A-Z2-9]/g, 'A'); status[id] = { status: 'waiting' }; return { kind: 'ok', data: { sessionId: id, expiresAt: c.now() + 180000 } }; },
     async sessionStatus(id) { calls.push('status:' + id); return { kind: 'ok', data: status[id] || { status: 'missing' } }; },
-    async cancelSession(id) { calls.push('cancel:' + id); return { kind: 'ok', data: { ok: true } }; }
+    async cancelSession(id) { calls.push('cancel:' + id); return { kind: 'ok', data: { ok: true } }; },
+    phoneResult: { kind: 'ok', data: { status: 'ok', sessionId: 'PHONE23456', nickname: 'พี่เอ' } },
+    async sessionByPhone(a) { calls.push('phone:' + a.phone); return client.phoneResult; }
   };
   const config = { enabled: true, displayConfirm: true, branch: 'W', workerUrl: 'https://w', shopKey: 'k', liffId: 'LIFF-1', ...cfg };
   const m = S.createSessionManager({ client, getConfig: () => config, showOverlay: (o) => overlays.push(o), now: c.now, setTimer: c.setTimer, clearTimer: c.clearTimer });
@@ -58,7 +60,7 @@ const run = async (name, fn) => { await fn(); n++; console.log('PASS ' + name); 
     await x.c.advance(S.POLL_MS); assert.ok(x.calls.includes('status:' + id)); assert.strictEqual(x.m.state().phase, 'waiting');
     x.status[id] = { status: 'confirmed', nickname: 'พี่เอ' };
     await x.c.advance(S.POLL_MS);
-    assert.deepStrictEqual(x.last(), { state: 'confirmed', nickname: 'พี่เอ' });
+    assert.deepStrictEqual(x.last(), { state: 'confirmed' }); // จอลูกค้าไม่โชว์ชื่อ
     const pollsAfter = x.calls.length; await x.c.advance(S.POLL_MS * 3);
     assert.strictEqual(x.calls.length, pollsAfter, 'ยืนยันแล้วเลิก poll');
     const got = x.m.consume();
@@ -160,6 +162,49 @@ const run = async (name, fn) => { await fn(); n++; console.log('PASS ' + name); 
     x.m.setCartActive(false); await x.c.advance(S.QR_IDLE_HIDE_MS);
     release(); await flush();
     assert.ok(!x.overlays.some((o) => o.state === 'qr'), JSON.stringify(x.overlays));
+  });
+
+  await run('พิมพ์เบอร์: ยืนยันทันที แทน QR ที่รออยู่ จอไม่มีชื่อ', async () => {
+    const x = setup(); x.m.setCartActive(true); await flush();
+    const qrId = x.m.state().sessionId; assert.strictEqual(x.last().state, 'qr');
+    const r = await x.m.confirmByPhone('0812345678');
+    assert.deepStrictEqual(r, { ok: true, nickname: 'พี่เอ' });
+    assert.ok(x.calls.includes('phone:0812345678'));
+    assert.strictEqual(x.m.state().phase, 'confirmed'); assert.strictEqual(x.m.state().sessionId, 'PHONE23456');
+    assert.deepStrictEqual(x.last(), { state: 'confirmed' });
+    // QR เดิมเลิกโพล (ไม่มีการถามสถานะ QR เก่าอีก)
+    const before = x.calls.length; await x.c.advance(S.POLL_MS * 3);
+    assert.ok(!x.calls.slice(before).some((c) => c === 'status:' + qrId), x.calls.slice(before).join());
+    // บิล → consume ได้ session จากเบอร์ → ขึ้น sending/sent (ไม่มีชื่อ)
+    const got = x.m.consume(); assert.strictEqual(got.sessionId, 'PHONE23456');
+    assert.deepStrictEqual(x.last(), { state: 'sending' });
+    x.m.onResult('PHONE23456', { bound: true, pushed: true, nickname: 'พี่เอ' });
+    assert.deepStrictEqual(x.last(), { state: 'sent', hideAfterMs: S.SENT_SHOW_MS });
+  });
+
+  await run('พิมพ์เบอร์ตอนตะกร้าว่าง: ยืนยันไว้รอ แล้วไม่มีบิลใน 90 วิ → ยกเลิกเอง', async () => {
+    const x = setup();
+    const r = await x.m.confirmByPhone('0812345678'); assert.strictEqual(r.ok, true);
+    assert.strictEqual(x.last().state, 'confirmed');
+    await x.c.advance(S.IDLE_CANCEL_MS + 100);
+    assert.strictEqual(x.m.state().phase, 'off'); assert.strictEqual(x.last().state, 'none'); assert.ok(x.calls.includes('cancel:PHONE23456'));
+  });
+
+  await run('พิมพ์เบอร์ไม่สำเร็จ: ไม่พบ/เน็ตหลุด/ตั้งค่าไม่ครบ → จอเดิมไม่เปลี่ยน', async () => {
+    const x = setup(); x.m.setCartActive(true); await flush();
+    x.client.phoneResult = { kind: 'ok', data: { status: 'not_found' } };
+    assert.deepStrictEqual(await x.m.confirmByPhone('0899999999'), { ok: false, reason: 'not_found' });
+    x.client.phoneResult = { kind: 'ok', data: { status: 'limited' } };
+    assert.strictEqual((await x.m.confirmByPhone('0899999999')).reason, 'limited');
+    x.client.phoneResult = { kind: 'retry', error: 'offline' };
+    assert.strictEqual((await x.m.confirmByPhone('0812345678')).reason, 'offline');
+    x.client.phoneResult = { kind: 'auth', error: 'Shop Key' };
+    assert.strictEqual((await x.m.confirmByPhone('0812345678')).reason, 'auth');
+    assert.strictEqual(x.m.state().phase, 'waiting'); assert.strictEqual(x.last().state, 'qr', 'QR ยังอยู่');
+    const off = setup({ cfg: { displayConfirm: false } });
+    assert.strictEqual((await off.m.confirmByPhone('0812345678')).reason, 'not_ready'); assert.ok(!off.calls.some((c) => c.startsWith('phone:')));
+    const noLiff = setup({ cfg: { liffId: '' } }); // เบอร์ไม่ต้องใช้ LIFF ฝั่งแอป (QR ต้องใช้)
+    assert.strictEqual((await noLiff.m.confirmByPhone('0812345678')).ok, true);
   });
 
   console.log(`\n${n} member session tests passed`);

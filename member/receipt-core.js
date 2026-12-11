@@ -135,7 +135,15 @@ function receiptForBill(map, { branch, billNo, now, keepDays = 10, randomInt }) 
   return { receiptId, reused: false, map: out };
 }
 
+// เบอร์มือถือไทย → '0812345678' หรือ null (รับ +66/66 นำหน้า, เว้นวรรค/ขีด/วงเล็บ, เลขไทย) — ตรงกับ Worker
+function normalizePhone(s) {
+  let t = String(s == null ? '' : s).replace(/[๐-๙]/g, (c) => String(c.charCodeAt(0) - 0x0E50)).replace(/[\s\-().]/g, '');
+  if (/^\+?66/.test(t)) t = '0' + t.replace(/^\+?66/, '');
+  return /^0[689]\d{8}$/.test(t) ? t : null;
+}
+
 module.exports = {
+  normalizePhone,
   ALPHABET, TOKEN_LEN, BRANCHES, PAYMENTS, DEFAULT_POINT_RULES,
   makeToken, makeReceiptId, parseReceiptId, isBranch,
   checkTotals, billToPayload, normalizePointRules, calcPoints,
