@@ -9,6 +9,7 @@ const { BrowserWindow, globalShortcut, ipcMain, Notification } = require('electr
 const { buildQr, validateTemplate, formatAmount } = require('./qr-builder');
 const { createSessions } = require('./session');
 const { createDisplayServer } = require('./display-server');
+const { createAdsSync } = require('./ads-sync');
 const { createCartGate } = require('./cart-gate');
 const { createMatcher } = require('./matcher');
 const { runAutoType } = require('./autotype');
@@ -21,7 +22,7 @@ const DEFAULTS = { enabled: false, machineName: 'เครื่อง 1', bank:
 const phoneCfg = () => ({ ...DEFAULTS.phone, ...(cfg.phone || {}) });
 let phone = null, phoneKeys = [];
 let ctx = null, cfg = { ...DEFAULTS }, win = null, server = null, sessions = null, timer = null, lastMsg = { type: 'idle' }, active = false;
-let cfgPath = null, logPath = null;
+let cfgPath = null, logPath = null, adsSync = null;
 
 function loadConfig() { try { return { ...DEFAULTS, ...JSON.parse(fs.readFileSync(cfgPath, 'utf8')) }; } catch (e) { return { ...DEFAULTS }; } }
 function saveConfig() { try { fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2)); } catch (e) { /* ignore */ } }
@@ -353,6 +354,11 @@ function init(context) {
   logPath = path.join(ctx.app.getPath('userData'), 'qrlock-log.jsonl');
   cfg = loadConfig();
   phone = createPhone({ dir: path.join(ctx.app.getPath('userData'), 'adb'), getCfg: phoneCfg });
+  // ดึงโฆษณาจาก Cloudflare (ถ้าตั้ง adsCloud ใน qrlock-config.json) — แยกจากสวิตช์ QR ล็อกยอด; พังตรงนี้ต้องไม่กระทบระบบรับเงิน
+  try {
+    adsSync = createAdsSync({ adsDir: path.join(ctx.app.getPath('userData'), 'ads'), getConfig: () => loadConfig().adsCloud, log: (m) => console.log('[qrlock]', m) });
+    adsSync.start();
+  } catch (e) { console.warn('[qrlock] ads-sync start failed:', e && e.message); }
   registerIpc();
   if (cfg.enabled) {
     const v = validateTemplate(cfg.qrTemplate);
@@ -360,7 +366,7 @@ function init(context) {
     start();
   }
 }
-function shutdown() { try { stop(); } catch (e) { /* ignore */ } }
+function shutdown() { try { if (adsSync) adsSync.stop(); } catch (e) { /* ignore */ } try { stop(); } catch (e) { /* ignore */ } }
 function trayItems() {
   return [{ label: '📒 รายการ QR วันนี้', click: () => openLog() },
   { label: '⚙️ ตั้งค่า QR ล็อกยอด', click: () => openSettings() },

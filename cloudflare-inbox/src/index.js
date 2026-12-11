@@ -14,6 +14,7 @@
 // แต่ละ Inbox Key ได้ Durable Object ของตัวเอง (ข้อมูลแยกกันขาด) ต้องยาว ≥ 32 ตัว เหมือนกฎ Firebase เดิม
 
 import { handleCatalogRequest } from './catalog.js';
+import { handleAdsRequest } from './ads.js';
 
 const KEY_PATH_RE = /^\/pos_hero_inbox\/([A-Za-z0-9_-]{32,128})\/(events|heartbeat)\.json$/;
 const MAX_BODY = 16 * 1024;
@@ -33,6 +34,8 @@ export default {
     const url = new URL(request.url);
     const catalogRes = await handleCatalogRequest(request, env); // /catalog/... (has its own CORS/OPTIONS)
     if (catalogRes) return catalogRes;
+    const adsRes = await handleAdsRequest(request, env); // /ads/... โฆษณาจอลูกค้า (เพิ่มใหม่ ไม่แตะเส้นทางรับเงิน)
+    if (adsRes) return adsRes;
     if (request.method === 'OPTIONS') {
       return new Response(null, { headers: {
         'Access-Control-Allow-Origin': '*',
@@ -64,6 +67,7 @@ function parseQueryValue(raw) {
 }
 
 export { Catalog } from './catalog.js';
+export { Ads } from './ads.js';
 
 export class Inbox {
   constructor(state) {

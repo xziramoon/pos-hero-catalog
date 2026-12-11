@@ -10,11 +10,21 @@ class_name = "Inbox"
 name = "CATALOG"
 class_name = "Catalog"
 
+[[durable_objects.bindings]]
+name = "ADS"
+class_name = "Ads"
+
 # Catalog Hero images. Enable R2 and create the bucket before deploy:
 #   npx wrangler r2 bucket create pos-hero-catalog
 [[r2_buckets]]
 binding = "CATALOG_IMAGES"
 bucket_name = "pos-hero-catalog"
+
+# โฆษณาจอลูกค้า (คลิป/รูป) เก็บใน R2 ก่อน deploy ต้องสร้าง bucket:
+#   npx wrangler r2 bucket create pos-hero-ads
+[[r2_buckets]]
+binding = "ADS_FILES"
+bucket_name = "pos-hero-ads"
 
 # Durable Object แบบ SQLite ใช้ได้ในแผนฟรีของ Cloudflare
 [[migrations]]
@@ -24,3 +34,7 @@ new_sqlite_classes = ["Inbox"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["Catalog"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["Ads"]
