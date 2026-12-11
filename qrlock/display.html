@@ -642,8 +642,11 @@ function trimRows(app) {
     more = document.createElement('div'); more.className = 'more'; more.innerHTML = ICON_UP + '<span></span>'; list.appendChild(more);
     more.addEventListener('click', () => { try { rows.scrollBy({ top: -rows.clientHeight * 0.8, behavior: 'smooth' }); } catch (e) { rows.scrollTop -= rows.clientHeight * 0.8; } });
     // ล็อกที่ล่างสุด (ใหม่สุด) จนกว่าลูกค้าจะปัดขึ้นเอง; พื้นที่เปลี่ยน (แถบยอดรวม/QR โผล่ ฟอนต์โหลดเสร็จ) ก็ยังตามลงล่างสุด
+    // เลิกล็อกเฉพาะตอนลูกค้าปัด/หมุนล้อเอง (ไม่ใช้ scroll event ตัดสิน เพราะเลย์เอาต์ยังขยับตอนโหลดฟอนต์ จะเข้าใจผิดว่าผู้ใช้เลื่อนเอง); ปัดกลับมาล่างสุด = ล็อกใหม่
     rows.__pin = true;
-    rows.addEventListener('scroll', () => { rows.__pin = rows.scrollHeight - rows.clientHeight - rows.scrollTop < 6; upd(); }, { passive: true });
+    ['touchmove', 'wheel', 'mousedown'].forEach((ev) => rows.addEventListener(ev, () => { rows.__pin = false; }, { passive: true }));
+    rows.addEventListener('scroll', () => { if (rows.scrollHeight - rows.clientHeight - rows.scrollTop < 6) rows.__pin = true; upd(); }, { passive: true });
+    [60, 300, 900, 2000].forEach((ms) => setTimeout(() => { if (rows.isConnected && rows.__pin) { rows.scrollTop = rows.scrollHeight; upd(); } }, ms));
     try { new ResizeObserver(() => { if (rows.__pin) rows.scrollTop = rows.scrollHeight; upd(); }).observe(rows); } catch (e) { /* เบราว์เซอร์เก่า: ไม่ตามขนาด */ }
   }
   const upd = () => {
