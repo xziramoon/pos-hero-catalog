@@ -257,6 +257,15 @@ body.nw #app:has(.s-pay)~#mo{left:auto;right:calc(10 * var(--u))}
 #mo.ok .tk{font-size:calc(17 * var(--u))}
 #mo.ok .nm{font-size:calc(14 * var(--u));word-break:normal;overflow:hidden;text-overflow:ellipsis}
 #mo.ok .s{font-size:calc(11 * var(--u));margin-top:0}
+/* QR สมาชิก = ป้ายสีครีมขอบทองฝังกลางแถบยอดรวมสีแดงเข้ม (ย้ายเข้า .tot ด้วย JS) */
+#app .tot{position:relative}
+#mo.qrs{position:absolute;left:50%;top:50%;right:auto;bottom:auto;transform:translate(-50%,-50%);max-width:none;white-space:nowrap;background:#FFFDF7;border:calc(3 * var(--u)) solid var(--gold-dark);border-radius:calc(14 * var(--u));padding:calc(4 * var(--u)) calc(16 * var(--u)) calc(4 * var(--u)) calc(4 * var(--u));gap:calc(10 * var(--u));box-shadow:0 calc(2 * var(--u)) calc(8 * var(--u)) rgba(0,0,0,.4)}
+#mo.qrs .q{width:calc(72 * var(--u))}
+#mo.qrs .h{color:var(--red);font-size:calc(17 * var(--u))}
+#mo.qrs .s{font-size:calc(12 * var(--u));margin-top:calc(1 * var(--u))}
+#app .tot.hasmo{min-height:calc(96 * var(--u))}
+/* แนวตั้ง: แถบยอดรวมแคบ → ป้าย QR อยู่แถวบนสุดของแถบ ดันยอดเงินลงไปด้านล่าง ไม่ทับกัน */
+@media (orientation: portrait){#mo.qrs{left:50%;top:calc(8 * var(--u));transform:translateX(-50%)}#mo.qrs .q{width:calc(60 * var(--u))}#app .tot.hasmo{min-height:0;padding-top:calc(88 * var(--u))}}
 @media (orientation: portrait){#mo.ok,body.nw #app:has(.s-pay)~#mo.ok{top:calc(50 * var(--u))}
 #app:has(.s-pay)~#mo.ok,body.nw #app:has(.s-pay)~#mo.ok{top:calc(5 * var(--u))}}
 </style></head><body>
@@ -708,6 +717,13 @@ function thVoice(){try{var vs=speechSynthesis.getVoices().filter(function(v){ret
 try{speechSynthesis.onvoiceschanged=function(){}}catch(e){}
 function speak(){try{if(!window.speechSynthesis)return;var u=new SpeechSynthesisUtterance('เงินเข้าแล้วค่ะ');u.lang='th-TH';var v=thVoice();if(v)u.voice=v;u.rate=.95;u.pitch=1.1;u.volume=1;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
 // กล่องสมาชิก LINE: m.state = qr | confirmed | sending | sent | queued | review | none
+/* QR สมาชิกฝังในแถบยอดรวม (.tot) — ไม่ลอยทับรายการ; หน้าที่ไม่มีแถบยอดรวม (จ่ายเงิน/ต้อนรับ) ซ่อน QR ไว้ */
+var MOEL=document.getElementById('mo'),MOS=null;
+function placeMO(){var o=MOEL;if(!o)return;var t=document.querySelector('#app .tot'),i,a=document.querySelectorAll('#app .tot.hasmo');
+ for(i=0;i<a.length;i++)if(a[i]!==t||!(MOS&&MOS.state==='qr'))a[i].classList.remove('hasmo');
+ if(MOS&&MOS.state==='qr'){if(t){if(o.parentNode!==t)t.appendChild(o);t.classList.add('hasmo');o.style.display=''}else{if(o.parentNode!==document.body)document.body.appendChild(o);o.style.display='none'}}
+ else{if(o.parentNode!==document.body)document.body.appendChild(o);o.style.display=''}}
+try{new MutationObserver(function(){requestAnimationFrame(placeMO)}).observe(document.getElementById('app'),{childList:true})}catch(x){}
 var MOT=null;function MO(m){var o=document.getElementById('mo');if(!o)return;clearTimeout(MOT);var s=m&&m.state,h='';
  if(s==='qr'&&m.url){try{var q=qrcode(0,'M');q.addData(m.url);q.make();h='<div class="q">'+q.createSvgTag({cellSize:4,margin:1,scalable:true})+'</div><div><div class="h">สมาชิก LINE</div><div class="s">สแกนด้วยแอป LINE<br>หรือบอกเบอร์โทร</div></div>'}catch(x){h=''}}
  else if(s==='confirmed')h='<div class="tk">✓</div><div><div class="nm">'+'ส่งเข้า LINE'+'</div></div>';
@@ -715,7 +731,7 @@ var MOT=null;function MO(m){var o=document.getElementById('mo');if(!o)return;cle
  else if(s==='sent')h='<div class="tk">✓</div><div><div class="nm">'+'ส่งเข้า LINE แล้ว'+'</div><div class="s">'+'ขอบคุณค่ะ'+'</div></div>';
  else if(s==='queued')h='<div class="tk">✓</div><div><div class="nm">'+'บันทึกแล้ว'+'</div><div class="s">'+'ใบเสร็จจะเข้า LINE เมื่อเน็ตกลับมา'+'</div></div>';
  else if(s==='review')h='<div class="tk">📞</div><div><div class="nm">'+'ร้านจะตรวจบิลก่อน'+'</div><div class="s">'+'แล้วส่งเข้า LINE'+'</div></div>';
- o.className=h?('on'+(s==='qr'?'':' ok')):'';o.innerHTML=h;
+ MOS=h?m:null;o.className=h?('on'+(s==='qr'?' qrs':' ok')):'';o.innerHTML=h;placeMO();
  if(h&&m.hideAfterMs)MOT=setTimeout(function(){MO({state:'none'})},m.hideAfterMs)}
 function connect(){clearTimeout(retry);if(ws){ws.onopen=ws.onmessage=ws.onclose=ws.onerror=null;try{ws.close()}catch(e){}}
  ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');lastRx=Date.now();var me=ws;
