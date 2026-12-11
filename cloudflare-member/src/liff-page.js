@@ -1,6 +1,7 @@
 // หน้า LIFF ของระบบสมาชิก (หน้าเดียว แยกตาม path)
 //   /member/liff/j?s=<sessionId>  ยืนยันที่จอลูกค้า → "บิลนี้จะส่งเข้า LINE" (ครั้งแรก: ชื่อเล่น + ยินยอม PDPA)
 //   /member/liff/r?id=<receiptId> ดูใบเสร็จหนึ่งใบ
+//   /member/liff/me               สมาชิก: สมัคร / ใส่-เปลี่ยนเบอร์โทร (บอกเบอร์กับแคชเชียร์แทนสแกน QR)
 //   /member/liff/receipts         ใบเสร็จของฉัน
 // เปิดผ่าน https://liff.line.me/<LIFF_ID>/<path> — LINE ส่งมาที่ /member/liff/?liff.state=… ก่อน แล้ว liff.init() พาไป path จริงเอง
 export function liffPage({ liffId }) {
@@ -41,7 +42,7 @@ export function liffPage({ liffId }) {
   button:disabled { opacity:.5; }
   .btn.line { background:#06C755; }
   label { display:block; font-size:15px; margin:12px 0 4px; }
-  input[type=text] { width:100%; font:inherit; font-size:17px; padding:10px 12px; border:1px solid #CFC6BB; border-radius:9px; }
+  input[type=text], input[type=tel] { width:100%; font:inherit; font-size:17px; padding:10px 12px; border:1px solid #CFC6BB; border-radius:9px; }
   .consent { display:flex; gap:10px; align-items:flex-start; margin-top:14px; font-size:14px; line-height:1.5; color:#3A332D; }
   .consent input { width:22px; height:22px; flex:none; margin-top:2px; }
   .list a { display:flex; justify-content:space-between; align-items:center; padding:12px 2px; border-bottom:1px solid #EFE7DC; color:inherit; text-decoration:none; }
@@ -129,18 +130,65 @@ export function liffPage({ liffId }) {
     return load(0);
   }
 
+  // ---------- ฟอร์มสมัคร (ใช้ทั้งตอนสแกน QR ครั้งแรก และหน้า "สมาชิก") ----------
+  function consentForm(name, phone, errMsg, cta, submit) {
+    app.innerHTML = '<div class="msg" style="padding:4px 0 0"><h2>สมัครสมาชิก อึ้งลักเส็ง</h2><div style="font-size:15px;color:var(--muted)">ครั้งเดียว ครั้งต่อไปแค่สแกน หรือบอกเบอร์โทรที่เคาน์เตอร์</div></div>' +
+      '<label for="nick">ชื่อเล่น</label><input type="text" id="nick" maxlength="30" value="' + esc(name) + '">' +
+      '<label for="phone">เบอร์โทร (ไม่บังคับ) — ครั้งหน้าบอกเบอร์ที่เคาน์เตอร์ได้เลย</label><input type="tel" inputmode="numeric" id="phone" maxlength="15" placeholder="0812345678" value="' + esc(phone) + '">' +
+      (errMsg ? '<div style="color:var(--red);font-size:14px;margin-top:6px">' + esc(errMsg) + '</div>' : '') +
+      '<label class="consent"><input type="checkbox" id="ok"><span>ยินยอมให้ร้านอึ้งลักเส็งเก็บ LINE ID ชื่อเล่น เบอร์โทร และประวัติใบเสร็จของฉัน เพื่อส่งใบเสร็จและสิทธิพิเศษให้ทาง LINE · ขอลบข้อมูลได้ทุกเมื่อ</span></label>' +
+      '<button class="wide" id="go" disabled>' + esc(cta) + '</button>';
+    var ok = document.getElementById('ok'), go = document.getElementById('go');
+    ok.onchange = function () { go.disabled = !ok.checked; };
+    go.onclick = function () { go.disabled = true; submit({ consent: true, nickname: document.getElementById('nick').value, phone: document.getElementById('phone').value }); };
+  }
+  function phoneBox(hasPhone) {
+    return '<div id="pb" style="border-top:1px dashed #d8cfc4;margin-top:6px;padding-top:6px"><label for="ph">' + (hasPhone ? 'เปลี่ยนเบอร์โทร' : 'ครั้งหน้าบอกเบอร์โทรกับพนักงานแทนการสแกนได้ — ใส่เบอร์ไว้เลย') + '</label>' +
+      '<input type="tel" inputmode="numeric" id="ph" maxlength="15" placeholder="0812345678"><div id="pe" style="color:var(--red);font-size:14px;margin-top:6px"></div><button class="wide" id="ps">บันทึกเบอร์</button></div>';
+  }
+  function wirePhoneBox() {
+    var b = document.getElementById('ps'); if (!b) return;
+    b.onclick = function () {
+      b.disabled = true;
+      api('/member/api/register', { phone: document.getElementById('ph').value }).then(function (j) {
+        if (j.status === 'ok' && j.hasPhone) { document.getElementById('pb').innerHTML = '<div class="msg ok" style="padding:8px"><span class="big">✓</span>บันทึกเบอร์ ' + esc(j.phoneMasked) + ' แล้ว<br>ครั้งหน้าบอกเบอร์ที่เคาน์เตอร์ได้เลย</div>'; return; }
+        document.getElementById('pe').textContent = j.message || 'บันทึกไม่สำเร็จ'; b.disabled = false;
+      }).catch(function () { document.getElementById('pe').textContent = 'เชื่อมต่อไม่สำเร็จ'; b.disabled = false; });
+    };
+  }
+
+  // ---------- หน้า "สมาชิก" (ไม่ต้องมี QR) ----------
+  function pageMe() {
+    function show(j) {
+      if (j._http === 401) { message('🔑', j.message || 'เข้าสู่ระบบไม่สำเร็จ', true); return; }
+      if (j.status === 'need_consent') { consentForm(j.suggestedName, '', '', 'สมัครสมาชิก', submit); return; }
+      if (j.status === 'ok') {
+        app.innerHTML = '<div class="msg" style="padding:4px 0 8px"><h2>สมาชิก อึ้งลักเส็ง</h2>คุณ ' + esc(j.nickname) + '<div style="color:var(--muted);font-size:15px;margin-top:6px">' +
+          (j.hasPhone ? 'เบอร์ที่ผูกไว้ ' + esc(j.phoneMasked) + '<br>บอกเบอร์นี้กับพนักงานตอนจ่ายเงิน บิลจะเข้า LINE ให้เอง' : 'ยังไม่ได้ใส่เบอร์โทร') + '</div></div>' +
+          phoneBox(j.hasPhone) + '<a class="btn" href="./receipts" style="display:block;text-align:center;background:#fff;color:var(--red);border:1px solid var(--red)">ใบเสร็จของฉัน</a>';
+        wirePhoneBox();
+        return;
+      }
+      if (j.status === 'bad_phone' || j.status === 'phone_taken') { consentForm(lastBody.nickname, lastBody.phone, j.message, 'สมัครสมาชิก', submit); return; }
+      message('⚠️', j.message || 'ไม่สำเร็จ', true);
+    }
+    var lastBody = {};
+    function submit(body) { lastBody = body; return api('/member/api/register', body).then(show); }
+    return api('/member/api/register', {}).then(show);
+  }
+
   // ---------- ยืนยันที่จอลูกค้า ----------
   function pageJoin(sessionId) {
     if (!sessionId) { message('📷', 'สแกน QR บนจอที่เคาน์เตอร์เพื่อรับบิลเข้า LINE'); return; }
     function done(j) {
-      var h = '<div class="msg ok"><span class="big">✓</span><h2>เรียบร้อย คุณ ' + esc(j.nickname) + '</h2>ตีบิลเสร็จ ใบเสร็จจะเข้าแชท LINE ของร้านทันที<br>ปิดหน้านี้ได้เลย</div>';
-      app.innerHTML = h;
+      app.innerHTML = '<div class="msg ok"><span class="big">✓</span><h2>เรียบร้อย คุณ ' + esc(j.nickname) + '</h2>ตีบิลเสร็จ ใบเสร็จจะเข้าแชท LINE ของร้านทันที<br>ปิดหน้านี้ได้เลย</div>' + (j.hasPhone ? '' : phoneBox(false));
+      wirePhoneBox();
       // ส่งเข้าแชทได้เฉพาะคนที่เป็นเพื่อนกับ OA
       try {
         liff.getFriendship().then(function (f) {
           if (f && f.friendFlag) return;
           var url = j.oaId ? 'https://line.me/R/ti/p/' + encodeURIComponent(j.oaId.charAt(0) === '@' ? j.oaId : '@' + j.oaId) : null;
-          app.innerHTML += '<div class="msg" style="padding-top:0;font-size:15px">⚠️ ยังไม่ได้เพิ่มเพื่อนร้าน — ใบเสร็จจะไม่เด้งเข้าแชท (ยังดูได้ใน "ใบเสร็จของฉัน")' + (url ? '<br><a class="btn line" href="' + url + '">เพิ่มเพื่อน</a>' : '') + '</div>';
+          app.insertAdjacentHTML('afterbegin', '<div class="msg" style="padding-top:0;font-size:15px">⚠️ ยังไม่ได้เพิ่มเพื่อนร้าน — ใบเสร็จจะไม่เด้งเข้าแชท (ยังดูได้ใน "ใบเสร็จของฉัน")' + (url ? '<br><a class="btn line" href="' + url + '">เพิ่มเพื่อน</a>' : '') + '</div>');
         }).catch(function () {});
       } catch (e) {}
     }
@@ -149,22 +197,15 @@ export function liffPage({ liffId }) {
       return api('/member/api/sessions/confirm', body).then(function (j) {
         if (j._http === 401) { message('🔑', j.message || 'เข้าสู่ระบบไม่สำเร็จ', true); return; }
         if (j.status === 'ok') { done(j); return; }
-        if (j.status === 'need_consent') { askConsent(j.suggestedName); return; }
+        if (j.status === 'need_consent') { askConsent(j.suggestedName, '', ''); return; }
+        if (j.status === 'bad_phone' || j.status === 'phone_taken') { askConsent(body.nickname, body.phone, j.message); return; }
         var icon = { expired: '⌛', taken: '🔒', used: '✓', limited: '✋' }[j.status] || '⚠️';
         message(icon, j.message || 'ยืนยันไม่สำเร็จ', false, j.status === 'used' ? 'ok' : '');
       });
     }
-    function askConsent(name) {
-      app.innerHTML = '<div class="msg" style="padding:4px 0 0"><h2>สมัครสมาชิก อึ้งลักเส็ง</h2><div style="font-size:15px;color:var(--muted)">ครั้งเดียว ครั้งต่อไปแค่สแกน</div></div>' +
-        '<label for="nick">ชื่อเล่น</label><input type="text" id="nick" maxlength="30" value="' + esc(name) + '">' +
-        '<label class="consent"><input type="checkbox" id="ok"><span>ยินยอมให้ร้านอึ้งลักเส็งเก็บ LINE ID ชื่อเล่น และประวัติใบเสร็จของฉัน เพื่อส่งใบเสร็จและสิทธิพิเศษให้ทาง LINE · ขอลบข้อมูลได้ทุกเมื่อ</span></label>' +
-        '<button class="wide" id="go" disabled>ยืนยัน รับบิลเข้า LINE</button>';
-      var ok = document.getElementById('ok'), go = document.getElementById('go');
-      ok.onchange = function () { go.disabled = !ok.checked; };
-      go.onclick = function () { go.disabled = true; confirm({ consent: true, nickname: document.getElementById('nick').value }); };
-    }
+    function askConsent(name, phone, errMsg) { consentForm(name, phone, errMsg, 'ยืนยัน รับบิลเข้า LINE', confirm); }
     // ทุกครั้งต้องกดยืนยันเอง (กันสแกนโดยไม่ตั้งใจแล้วบิลคนอื่นเข้า LINE เรา)
-    app.innerHTML = '<div class="msg"><span class="big">🧾</span><h2>รับบิลนี้เข้า LINE</h2>กดยืนยัน แล้วดูชื่อคุณบนจอที่เคาน์เตอร์<br><button class="wide" id="go">ยืนยัน รับบิลเข้า LINE</button></div>';
+    app.innerHTML = '<div class="msg"><span class="big">🧾</span><h2>รับบิลนี้เข้า LINE</h2>กดยืนยัน แล้วจอที่เคาน์เตอร์จะขึ้น "ส่งเข้า LINE"<br><button class="wide" id="go">ยืนยัน รับบิลเข้า LINE</button></div>';
     document.getElementById('go').onclick = function () { this.disabled = true; confirm({ consent: false }); };
   }
 
@@ -173,6 +214,7 @@ export function liffPage({ liffId }) {
     if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
     var r = route();
     if (r.name === 'j') return pageJoin((r.q.get('s') || '').toUpperCase());
+    if (r.name === 'me') return pageMe();
     if (r.name === 'receipts') return pageList();
     if (r.name === 'r') return pageReceipt(r.q.get('id'));
     return pageList();

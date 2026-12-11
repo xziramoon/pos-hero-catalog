@@ -1,11 +1,12 @@
 // Durable Object `Member` (SQLite) — instance เดียวทั้งร้าน (idFromName("ueng-lak-seng"))
 // เรียกจาก Worker เท่านั้น (POST /rpc) — การตรวจ Shop Key / ลายเซ็น / ID token ทำที่ Worker ก่อนส่งมาที่นี่
-import { decideClaim, receiptView, DAY_MS, newId, sessionState, decideConfirm, canBind, monthKey, cleanNickname, SESSION_WAIT_MS } from './core.js';
+import { decideClaim, receiptView, DAY_MS, newId, sessionState, decideConfirm, canBind, monthKey, cleanNickname, normalizePhone, maskPhone, SESSION_WAIT_MS } from './core.js';
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const HOUR_MS = 60 * 60 * 1000;
 const PURGE_EVERY_MS = HOUR_MS;
 const RATE_LIMITS = { user: 20, ip: 60 }; // ครั้งที่รับไม่สำเร็จต่อชั่วโมง
+const PHONE_LOOKUP_MISS_MAX = 40;         // POS ค้นเบอร์แล้วไม่เจอได้กี่ครั้งต่อชั่วโมงต่อสาขา (กันไล่เดาเบอร์)
 
 const DEFAULT_SETTINGS = {
   claimWindowDays: 7,
@@ -74,6 +75,11 @@ export class Member {
         status TEXT NOT NULL DEFAULT 'open'
       )`);
     }
+    if (v < 3) {
+      // เบอร์โทรสมาชิก (ลูกค้ากรอกเองใน LINE ไม่ยืนยัน OTP) — เบอร์เดียวผูกได้บัญชี LINE เดียว
+      this.sql.exec('ALTER TABLE members ADD COLUMN phone TEXT');
+      this.sql.exec('CREATE UNIQUE INDEX IF NOT EXISTS members_phone ON members(phone) WHERE phone IS NOT NULL AND deleted_at IS NULL');
+    }
     this.sql.exec("INSERT INTO settings (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", String(SCHEMA_VERSION));
   }
 
@@ -87,6 +93,16 @@ export class Member {
   row(receiptId) { return this.sql.exec('SELECT * FROM receipts WHERE receipt_id = ?', receiptId).toArray()[0] || null; }
   session(id) { return this.sql.exec('SELECT * FROM sessions WHERE session_id = ?', id).toArray()[0] || null; }
   memberByLine(userId) { return this.sql.exec('SELECT * FROM members WHERE line_user_id = ? AND deleted_at IS NULL', userId).toArray()[0] || null; }
+  memberByPhone(phone) { return this.sql.exec('SELECT * FROM members WHERE phone = ? AND deleted_at IS NULL', phone).toArray()[0] || null; }
+  // เบอร์ที่กรอกมา: ว่าง = ไม่ใส่ (ok, phone null) · ผิดรูปแบบ = bad_phone · ผูกกับ LINE อื่นแล้ว = phone_taken
+  checkPhone(raw, userId) {
+    if (raw == null || String(raw).trim() === '') return { status: 'ok', phone: null };
+    const p = normalizePhone(raw);
+    if (!p) return { status: 'bad_phone' };
+    const o = this.memberByPhone(p);
+    if (o && o.line_user_id !== userId) return { status: 'phone_taken' };
+    return { status: 'ok', phone: p };
+  }
 
   // ---- โควตา push ต่อเดือน ----
   pushUsage(now) {
@@ -159,7 +175,7 @@ export class Member {
   }
 
   // ลูกค้ากดยืนยันในมือถือ: ยังไม่เป็นสมาชิก + ยังไม่ยินยอม → need_consent (หน้า LIFF ถามชื่อเล่น + PDPA)
-  confirmSession({ sessionId, userId, lineName, consent, nickname, ip }, now) {
+  confirmSession({ sessionId, userId, lineName, consent, nickname, phone, ip }, now) {
     const keys = [['u:' + userId, RATE_LIMITS.user]];
     if (ip) keys.push(['ip:' + ip, RATE_LIMITS.ip]);
     if (this.limited(keys, now)) return { status: 'limited' };
@@ -169,14 +185,52 @@ export class Member {
     let m = this.memberByLine(userId);
     if (!m) {
       if (!consent) return { status: 'need_consent', suggestedName: cleanNickname(lineName) };
+      const ph = this.checkPhone(phone, userId);
+      if (ph.status !== 'ok') return { status: ph.status };
       const id = newId(16);
-      this.sql.exec('INSERT INTO members (member_id, line_user_id, nickname, consent_at, created_at) VALUES (?, ?, ?, ?, ?)', id, userId, cleanNickname(nickname, lineName), now, now);
+      this.sql.exec('INSERT INTO members (member_id, line_user_id, nickname, consent_at, created_at, phone) VALUES (?, ?, ?, ?, ?, ?)', id, userId, cleanNickname(nickname, lineName), now, now, ph.phone);
       m = this.memberByLine(userId);
     }
     if (!s.confirmed_at) this.sql.exec('UPDATE sessions SET line_user_id = ?, nickname = ?, confirmed_at = ? WHERE session_id = ? AND confirmed_at IS NULL', userId, m.nickname, now, sessionId);
     const after = this.session(sessionId);
     if (after.line_user_id !== userId) return { status: 'taken' };
-    return { status: 'ok', nickname: m.nickname, isNewMember: !!consent };
+    return { status: 'ok', nickname: m.nickname, isNewMember: !!consent, hasPhone: !!m.phone };
+  }
+
+  // ลูกค้าเปิดหน้า "สมาชิก" ใน LINE (ไม่ต้องมี QR): สมัครครั้งแรก / ดูสถานะ / ใส่-เปลี่ยนเบอร์โทร
+  registerMember({ userId, lineName, consent, nickname, phone, ip }, now) {
+    const keys = [['u:' + userId, RATE_LIMITS.user]];
+    if (ip) keys.push(['ip:' + ip, RATE_LIMITS.ip]);
+    if (this.limited(keys, now)) return { status: 'limited' };
+    let m = this.memberByLine(userId);
+    const ph = this.checkPhone(phone, userId);
+    if (ph.status !== 'ok') { this.bump(keys, now); return { status: ph.status }; }
+    if (!m) {
+      if (!consent) return { status: 'need_consent', suggestedName: cleanNickname(lineName) };
+      this.sql.exec('INSERT INTO members (member_id, line_user_id, nickname, consent_at, created_at, phone) VALUES (?, ?, ?, ?, ?, ?)', newId(16), userId, cleanNickname(nickname, lineName), now, now, ph.phone);
+      m = this.memberByLine(userId);
+    } else if (ph.phone && ph.phone !== m.phone) {
+      this.sql.exec('UPDATE members SET phone = ? WHERE member_id = ?', ph.phone, m.member_id);
+      m = this.memberByLine(userId);
+    }
+    return { status: 'ok', nickname: m.nickname, hasPhone: !!m.phone, phoneMasked: maskPhone(m.phone) };
+  }
+
+  // แคชเชียร์พิมพ์เบอร์ที่เคาน์เตอร์ → ถ้าเป็นสมาชิก สร้าง session ที่ยืนยันแล้วทันที (เหมือนลูกค้าสแกน QR)
+  // ตอบแค่ ok/not_found/bad_phone — nickname ส่งกลับให้แคชเชียร์เช็กว่าพิมพ์เบอร์ถูกคน (จอลูกค้าไม่โชว์ชื่อ)
+  sessionByPhone({ branch, posId, phone }, now) {
+    const keys = [['ph:' + branch, PHONE_LOOKUP_MISS_MAX]];
+    if (this.limited(keys, now)) return { status: 'limited' };
+    const p = normalizePhone(phone);
+    if (!p) return { status: 'bad_phone' };
+    const m = this.memberByPhone(p);
+    if (!m || !m.line_user_id) { this.bump(keys, now); return { status: 'not_found' }; }
+    // ของเดิมของเครื่องนี้ที่ยังไม่ถูกใช้กับบิล (QR ที่รออยู่ / คนที่ยืนยันไว้ก่อน) ถูกแทนที่
+    this.sql.exec("UPDATE sessions SET status = 'cancelled' WHERE branch = ? AND pos_id IS ? AND used_at IS NULL AND status = 'open'", branch, posId || null);
+    const id = newId(10);
+    this.sql.exec('INSERT INTO sessions (session_id, branch, pos_id, created_at, expires_at, line_user_id, nickname, confirmed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, branch, posId || null, now, now + SESSION_WAIT_MS, m.line_user_id, m.nickname, now);
+    this.maybePurge(now);
+    return { status: 'ok', sessionId: id, nickname: m.nickname };
   }
 
   // ---- ใบเสร็จของฉัน ----
@@ -250,6 +304,8 @@ export class Member {
       case 'sessionStatus': out = this.sessionStatus(args, now); break;
       case 'cancelSession': out = this.cancelSession(args, now); break;
       case 'confirmSession': out = this.confirmSession(args, now); break;
+      case 'registerMember': out = this.registerMember(args, now); break;
+      case 'sessionByPhone': out = this.sessionByPhone(args, now); break;
       case 'myReceipts': out = this.myReceipts(args, now); break;
       case 'releasePush': this.releasePush(now); out = { ok: true }; break;
       case 'pushUsage': out = this.pushUsage(now); break;

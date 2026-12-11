@@ -197,7 +197,21 @@ export function cleanNickname(s, fallback = '') {
   return t || String(fallback || '').slice(0, 30) || 'ลูกค้า';
 }
 
+// เบอร์มือถือไทย → '0812345678' หรือ null (รับ +66/66 นำหน้า, เว้นวรรค/ขีด/วงเล็บ, เลขไทย)
+export function normalizePhone(s) {
+  let t = String(s == null ? '' : s).replace(/[๐-๙]/g, (c) => String(c.charCodeAt(0) - 0x0E50)).replace(/[\s\-().]/g, '');
+  if (/^\+?66/.test(t)) t = '0' + t.replace(/^\+?66/, '');
+  return /^0[689]\d{8}$/.test(t) ? t : null;
+}
+// โชว์เบอร์แบบปิดบัง: 081-xxx-5678
+export function maskPhone(p) {
+  return typeof p === 'string' && p.length === 10 ? p.slice(0, 3) + '-xxx-' + p.slice(6) : null;
+}
+
 export const CONFIRM_MESSAGES = {
+  bad_phone: 'เบอร์โทรไม่ถูกต้อง ใส่เบอร์มือถือ 10 หลัก เช่น 0812345678',
+  phone_taken: 'เบอร์นี้ผูกกับ LINE อื่นอยู่แล้ว กรุณาแจ้งพนักงาน',
+  limited: 'ลองบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่',
   expired: 'QR นี้หมดเวลาแล้ว กรุณาสแกน QR ใหม่บนจอที่เคาน์เตอร์',
   taken: 'มีลูกค้าท่านอื่นยืนยันกับ QR นี้แล้ว กรุณาแจ้งพนักงาน',
   used: 'บิลนี้ส่งเข้า LINE ของคุณแล้ว'

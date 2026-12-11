@@ -7,7 +7,9 @@
 //   POST /member/api/sessions            X-Shop-Key  POS ขอ QR ยืนยันสมาชิกบนจอลูกค้า
 //   GET  /member/api/sessions/:id        X-Shop-Key  POS ถามว่าลูกค้ายืนยันหรือยัง
 //   POST /member/api/sessions/:id/cancel X-Shop-Key
-//   POST /member/api/sessions/confirm    { sessionId, idToken, consent, nickname }  หน้า LIFF
+//   POST /member/api/sessions/by-phone   X-Shop-Key  { posId, phone } แคชเชียร์พิมพ์เบอร์ลูกค้า → ผูกบิลเหมือนสแกน QR
+//   POST /member/api/sessions/confirm    { sessionId, idToken, consent, nickname, phone }  หน้า LIFF
+//   POST /member/api/register            { idToken, consent, nickname, phone }  หน้า LIFF "สมาชิก" (สมัคร/ใส่เบอร์)
 //   POST /member/api/claim      { receiptId, idToken }  หน้า LIFF รับใบเสร็จ
 //   POST /member/api/my-receipts { idToken, before }    หน้า LIFF ใบเสร็จของฉัน
 //   GET/POST /member/admin/push  X-Admin-Key  ดู/ตั้งเพดานส่งเข้าแชทต่อเดือน
@@ -103,6 +105,12 @@ async function sessionRoute(request, env, path) {
     const posId = typeof p.posId === 'string' ? p.posId.slice(0, 40) : null;
     return json(await rpc(env, 'createSession', { branch, posId }));
   }
+  if (path === '/member/api/sessions/by-phone' && request.method === 'POST') {
+    const body = await readBody(request);
+    let p = {}; try { p = body.text ? JSON.parse(body.text) : {}; } catch (e) { p = {}; }
+    const posId = typeof p.posId === 'string' ? p.posId.slice(0, 40) : null;
+    return json(await rpc(env, 'sessionByPhone', { branch, posId, phone: typeof p.phone === 'string' ? p.phone.slice(0, 30) : '' }));
+  }
   const m = path.match(/^\/member\/api\/sessions\/([A-Z2-9]{10})(\/cancel)?$/);
   if (!m) return err(404, 'not_found', '');
   if (m[2] && request.method === 'POST') return json(await rpc(env, 'cancelSession', { sessionId: m[1], branch }));
@@ -121,9 +129,25 @@ async function postConfirm(request, env) {
   if (!SESSION_ID_RE.test(sessionId)) return json({ status: 'expired', message: CONFIRM_MESSAGES.expired });
   const out = await rpc(env, 'confirmSession', {
     sessionId, userId: user.userId, lineName: user.name, consent: p.consent === true,
-    nickname: typeof p.nickname === 'string' ? p.nickname : '', ip: request.headers.get('CF-Connecting-IP') || ''
+    nickname: typeof p.nickname === 'string' ? p.nickname : '', phone: typeof p.phone === 'string' ? p.phone.slice(0, 30) : '',
+    ip: request.headers.get('CF-Connecting-IP') || ''
   });
   return json({ ...out, message: CONFIRM_MESSAGES[out.status] || CLAIM_MESSAGES[out.status] || null, oaId: env.OA_ID || null });
+}
+
+// ---- หน้า LIFF "สมาชิก": สมัคร / ใส่เบอร์โทร (ไม่ต้องมี QR) ----
+async function postRegister(request, env) {
+  const body = await readBody(request);
+  if (body.tooBig) return err(413, 'too_big', '');
+  let p; try { p = JSON.parse(body.text); } catch (e) { return err(400, 'bad_json', 'ข้อมูลไม่ถูกต้อง'); }
+  const user = await verifyIdToken(env, p && p.idToken);
+  if (!user) return err(401, 'bad_id_token', 'เข้าสู่ระบบ LINE ไม่สำเร็จ กรุณาปิดแล้วเปิดใหม่');
+  const out = await rpc(env, 'registerMember', {
+    userId: user.userId, lineName: user.name, consent: p.consent === true,
+    nickname: typeof p.nickname === 'string' ? p.nickname : '', phone: typeof p.phone === 'string' ? p.phone.slice(0, 30) : '',
+    ip: request.headers.get('CF-Connecting-IP') || ''
+  });
+  return json({ ...out, message: CONFIRM_MESSAGES[out.status] || null, oaId: env.OA_ID || null });
 }
 
 async function postMyReceipts(request, env) {
@@ -164,7 +188,7 @@ async function postClaim(request, env) {
 // ---- LINE webhook ----
 async function handleEvent(env, ev) {
   if (ev.type === 'follow') {
-    return reply(env, ev.replyToken, [{ type: 'text', text: 'ขอบคุณที่เพิ่มเพื่อน อึ้งลักเส็ง 黄六盛 🙏\nสแกน QR ท้ายใบเสร็จเพื่อรับใบเสร็จในมือถือได้เลย' }]);
+    return reply(env, ev.replyToken, [{ type: 'text', text: 'ขอบคุณที่เพิ่มเพื่อน อึ้งลักเส็ง 黄六盛 🙏\nตอนจ่ายเงินที่ร้าน สแกน QR บนจอลูกค้า หรือบอกเบอร์โทรกับพนักงาน ใบเสร็จจะเข้าแชทนี้เลย' }]);
   }
   if (ev.type !== 'message' || !ev.message || ev.message.type !== 'text') return null;
   const userId = ev.source && ev.source.type === 'user' ? ev.source.userId : null;
@@ -199,6 +223,7 @@ export default {
       if (path === '/member/api/receipts' && request.method === 'POST') return postReceipt(request, env);
       if (path === '/member/api/claim' && request.method === 'POST') return postClaim(request, env);
       if (path === '/member/api/sessions/confirm' && request.method === 'POST') return postConfirm(request, env);
+      if (path === '/member/api/register' && request.method === 'POST') return postRegister(request, env);
       if (path === '/member/api/sessions' || path.startsWith('/member/api/sessions/')) return sessionRoute(request, env, path);
       if (path === '/member/api/my-receipts' && request.method === 'POST') return postMyReceipts(request, env);
       if (path === '/member/admin/push') return adminPush(request, env);

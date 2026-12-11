@@ -135,4 +135,19 @@ await t('validateReceipt: sessionId รับเฉพาะรูปแบบ�
 });
 
 
+await t('normalizePhone: รับรูปแบบที่คนพิมพ์จริง ปฏิเสธที่ผิด', () => {
+  for (const s of ['0812345678', '081-234-5678', '081 234 5678', '(081)2345678', '+66812345678', '66812345678', '๐๘๑๒๓๔๕๖๗๘']) assert.strictEqual(C.normalizePhone(s), '0812345678', s);
+  for (const s of ['', null, undefined, '12345', '0212345678', '081234567', '08123456789', 'abcdefghij', '+1 555 123 4567']) assert.strictEqual(C.normalizePhone(s), null, String(s));
+});
+await t('maskPhone: โชว์แค่ 3 ตัวหน้า 4 ตัวท้าย', () => {
+  assert.strictEqual(C.maskPhone('0812345678'), '081-xxx-5678');
+  assert.strictEqual(C.maskPhone(null), null);
+  assert.strictEqual(C.maskPhone('123'), null);
+});
+await t('LIFF: มีหน้าสมาชิก/ช่องเบอร์ และสคริปต์ในหน้า parse ได้', () => {
+  const h = liffPage({ liffId: 'x' });
+  assert.ok(h.includes('type="tel"') && h.includes('/member/api/register'));
+  new Function(h.split('<script>')[1].split('</script>')[0]); // ไม่ throw = syntax ถูก
+});
+
 console.log(`\nmember worker core: ${n} tests passed`);

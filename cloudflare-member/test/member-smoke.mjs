@@ -16,7 +16,7 @@ const SECRET = 'test-channel-secret';
 const KEY_W = 'test-shop-key-W-xxxxxxxxxxxxxxxx', KEY_K = 'test-shop-key-K-xxxxxxxxxxxxxxxx';
 const CHANNEL = '1234567890';
 const ADMIN = 'test-admin-key-xxxxxxxxxxxxxxxxxxxx';
-const USERS = { 'tok-A': 'U' + 'a'.repeat(32), 'tok-B': 'U' + 'b'.repeat(32), 'tok-C': 'U' + 'c'.repeat(32) };
+const USERS = { 'tok-A': 'U' + 'a'.repeat(32), 'tok-B': 'U' + 'b'.repeat(32), 'tok-C': 'U' + 'c'.repeat(32), 'tok-D': 'U' + 'd'.repeat(32), 'tok-E': 'U' + 'e'.repeat(32) };
 let failed = 0;
 const check = (name, ok, detail) => { if (!ok) failed++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok || detail === undefined ? '' : '  → ' + JSON.stringify(detail).slice(0, 400))); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -166,6 +166,45 @@ try {
   check('push ล้ม (ไม่ใช่เพื่อน) → ผูกแต่ไม่ได้ส่ง', rb5.member.bound && !rb5.member.pushed && rb5.member.pushStatus === 400, rb5);
   const usage1 = (await (await fetch(BASE + '/member/admin/push', { headers: { 'X-Admin-Key': ADMIN } })).json());
   check('push ล้มไม่กินโควตา', usage1.used === usage0.used, [usage0, usage1]);
+  // ---- เบอร์โทร: ลูกค้าผูกเบอร์ใน LINE → แคชเชียร์พิมพ์เบอร์ที่เคาน์เตอร์ (ไม่ต้องสแกน QR) ----
+  const reg = (idToken, body = {}) => post('/member/api/register', { idToken, ...body }).then(async (r) => ({ status: r.status, j: await r.json() }));
+  const byPhone = (phone, posId = 'pos6', key = KEY_W) => shop('/member/api/sessions/by-phone', { posId, phone }, key);
+  check('register ID token ปลอม = 401', (await reg('x')).status === 401);
+  const ra = await reg('tok-A', { phone: '081-234-5678' });
+  check('A ผูกเบอร์ (พิมพ์มีขีด) ได้ + โชว์แบบปิดบัง', ra.j.status === 'ok' && ra.j.hasPhone && ra.j.phoneMasked === '081-xxx-5678' && !JSON.stringify(ra.j).includes('0812345678'), ra.j);
+  check('C ใช้เบอร์ซ้ำกับ A = phone_taken', (await reg('tok-C', { phone: '0812345678' })).j.status === 'phone_taken');
+  check('เบอร์ผิดรูปแบบ = bad_phone', (await reg('tok-C', { phone: '123' })).j.status === 'bad_phone');
+  check('เบอร์ +66 / เลขไทย รับได้ (A เดิม)', (await reg('tok-A', { phone: '+66812345678' })).j.status === 'ok');
+  const rd0 = await reg('tok-D');
+  check('คนใหม่เปิดหน้าสมาชิก = need_consent', rd0.j.status === 'need_consent', rd0.j);
+  const rd1 = await reg('tok-D', { consent: true, nickname: 'ดี', phone: '091 111 2222' });
+  check('สมัครผ่านหน้าสมาชิกพร้อมเบอร์ (ไม่ต้องมี QR)', rd1.j.status === 'ok' && rd1.j.hasPhone && rd1.j.nickname === 'ดี', rd1.j);
+  check('ไม่มี Shop Key = 401', (await post('/member/api/sessions/by-phone', { phone: '0812345678' })).status === 401);
+  check('เบอร์ผิดรูปแบบจาก POS = bad_phone', (await byPhone('12345')).j.status === 'bad_phone');
+  check('เบอร์ที่ไม่ได้สมัคร = not_found', (await byPhone('0899999999')).j.status === 'not_found');
+  const bp = (await byPhone('081-234-5678')).j;
+  check('แคชเชียร์พิมพ์เบอร์ → session ยืนยันแล้ว + ชื่อให้แคชเชียร์เช็ก', bp.status === 'ok' && /^[A-Z2-9]{10}$/.test(bp.sessionId) && bp.nickname === 'พี่เอ', bp);
+  check('สถานะ session จากเบอร์ = confirmed', (await sget(bp.sessionId)).j.status === 'confirmed');
+  const pbp = pushes.length;
+  const rbp = (await shop('/member/api/receipts', bill({ receiptId: 'W-WR251210-84-PHN234', billNo: 'WR251210-84', sessionId: bp.sessionId }))).j;
+  check('บิลที่แนบ session จากเบอร์ → ผูก + push เข้า LINE ของ A', rbp.member && rbp.member.bound && rbp.member.pushed && pushes.length === pbp + 1 && pushes[pushes.length - 1].body.to === USERS['tok-A'], rbp);
+  const bq = (await byPhone('0911112222', 'pos7')).j;
+  check('สมาชิกที่สมัครผ่านหน้าสมาชิกก็ค้นด้วยเบอร์เจอ', bq.status === 'ok' && bq.nickname === 'ดี', bq);
+  const bq2 = (await byPhone('0812345678', 'pos7')).j;
+  check('พิมพ์เบอร์ใหม่ที่เครื่องเดิม → แทนคนเดิมที่ยังไม่ถูกใช้', bq2.status === 'ok' && (await sget(bq.sessionId)).j.status === 'cancelled', bq2);
+  const sq = (await shop('/member/api/sessions', { posId: 'pos8' })).j;
+  const bq3 = (await byPhone('0911112222', 'pos8')).j;
+  check('พิมพ์เบอร์ตอน QR รออยู่ → QR เดิมถูกยกเลิก', bq3.status === 'ok' && (await sget(sq.sessionId)).j.status === 'cancelled', bq3);
+  check('สาขา K ใช้เบอร์ของลูกค้าเดียวกันได้ (สมาชิกใช้ร่วมกัน)', (await byPhone('0911112222', 'k1', KEY_K)).j.status === 'ok');
+  // ยืนยัน QR ครั้งแรกพร้อมเบอร์ (ผ่านฟอร์มสมัครบนจอ)
+  const sE = (await shop('/member/api/sessions', { posId: 'pos9' })).j;
+  check('ยืนยัน QR + เบอร์ซ้ำกับคนอื่น = phone_taken (ยังไม่สร้างสมาชิก)', (await confirm(sE.sessionId, 'tok-E', { consent: true, nickname: 'อี', phone: '0812345678' })).j.status === 'phone_taken');
+  // ค้นเบอร์ไม่เจอบ่อยเกิน → limited (กันไล่เดาเบอร์) — อยู่ท้ายสุดของส่วนนี้ เพราะจะล็อกการค้นของสาขา W ทั้งชั่วโมง
+  let lim = null;
+  for (let i = 0; i < 45; i++) { const r = (await byPhone('0888' + String(100000 + i).slice(-6), 'pos10')).j; if (r.status === 'limited') { lim = i; break; } }
+  check('ค้นไม่เจอเกิน 40 ครั้ง/ชม. = limited', lim !== null && lim >= 38 && lim <= 42, lim);
+  check('limited แล้วเบอร์ที่มีจริงก็ค้นไม่ได้ชั่วคราว', (await byPhone('0812345678', 'pos10')).j.status === 'limited');
+
   // เพดานโควตา
   check('แอดมิน key ผิด = 401', (await fetch(BASE + '/member/admin/push', { headers: { 'X-Admin-Key': 'nope' } })).status === 401);
   const capSet = await (await post('/member/admin/push', { cap: usage1.used }, { 'X-Admin-Key': ADMIN })).json();
@@ -187,6 +226,7 @@ try {
   const page = await fetch(BASE + '/member/liff/r?id=x');
   const html = await page.text();
   check('หน้า LIFF', page.ok && html.includes('1234567890-TestLiff') && html.includes('static.line-scdn.net/liff'));
+  check('หน้า LIFF มีหน้า "สมาชิก" (เบอร์โทร)', html.includes("r.name === 'me'") && html.includes('/member/api/register') && html.includes('type="tel"'));
   check('path อื่น = 404', (await fetch(BASE + '/nope')).status === 404);
 } catch (e) {
   failed++; console.log('FAIL', e && e.stack);
