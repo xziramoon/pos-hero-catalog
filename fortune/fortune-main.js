@@ -204,12 +204,22 @@ async function takeBills(count) {
 
 // QR รับใบเสร็จของบิลชุดนี้ → Buffer[] (สร้าง receiptId ในเครื่อง ไม่รอเน็ต)
 // บิลพิมพ์ซ้ำ (เลขเดิม) ได้ QR เดิม — bill-source ไม่คืนให้ take() แต่เก็บไว้ให้สมาชิกที่ takeReprints()
+// ชื่อสินค้าบนบิลเพี้ยน → ใช้ชื่อสะกดถูกจากแคตตาล็อก เฉพาะเมื่อ "ตรงเป๊ะ" หลังล้างสระ/วรรณยุกต์ (ไม่เดาแบบเฉียดๆ)
+function catalogNameResolver() {
+  try {
+    if (!billReader) return null;
+    const map = new Map();
+    for (const it of catalogItems()) { const k = billReader.normThai(it && it.name); if (k && !map.has(k)) map.set(k, String(it.name)); }
+    if (!map.size) return null;
+    return (raw) => map.get(billReader.normThai(raw)) || null;
+  } catch (e) { return null; }
+}
 async function memberQrPart(bills) {
   if (!memberWants()) return [];
   let re = []; try { re = billSrc && billSrc.takeReprints ? billSrc.takeReprints(3) : []; } catch (e) { re = []; }
   bills = [...(bills || []), ...re];
   if (!bills.length) return [];
-  const r = await withTimeout(ctx.member.partForBills(bills), 15000, 'member qr');
+  const r = await withTimeout(ctx.member.partForBills(bills, { resolveName: catalogNameResolver() }), 15000, 'member qr');
   log(`# member: ${r && r.receipts ? r.receipts.map((x) => x.receiptId + (x.mismatch ? ' (mismatch, no qr)' : '')).join(', ') : '-'} → ${r && r.bufs ? r.bufs.length : 0} qr`);
   return r && r.bufs ? r.bufs : [];
 }

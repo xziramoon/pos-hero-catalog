@@ -44,7 +44,8 @@ function writeJson(file, data) {
 function wantsBills() { try { return config.readiness(cfg).ready; } catch (e) { return false; } }
 
 // บิลที่อ่านได้ → [{ receiptId, url, reused, mismatch }] + QR ที่จะพิมพ์ (บิลยอดไม่ตรงไม่พิมพ์ QR — ลูกค้าสแกนไปก็เจอแค่ "ติดต่อร้าน")
-async function partForBills(bills) {
+async function partForBills(bills, opts) {
+  const resolveName = opts && typeof opts.resolveName === 'function' ? opts.resolveName : null;
   const out = { bufs: [], receipts: [] };
   if (!wantsBills() || !Array.isArray(bills) || !bills.length) return out;
   const now = Date.now();
@@ -56,7 +57,7 @@ async function partForBills(bills) {
       const r = core.receiptForBill(receiptMap, { branch: cfg.branch, billNo: bill.billNo, now });
       receiptMap = r.map;
       writeJson(mapFile, receiptMap);
-      const payload = core.billToPayload(bill, { receiptId: r.receiptId, branch: cfg.branch, posId: cfg.posId || null, issuedAt: now });
+      const payload = core.billToPayload(bill, { receiptId: r.receiptId, branch: cfg.branch, posId: cfg.posId || null, issuedAt: now, resolveName });
       if (sess) { payload.sessionId = sess.sessionId; log(`receipt ${r.receiptId} → member ${sess.nickname} (session ${sess.sessionId})`); }
       if (!r.reused || sess) outbox.enqueue(payload);
       sess = null;
