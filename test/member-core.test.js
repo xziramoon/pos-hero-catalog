@@ -97,6 +97,17 @@ t('receiptForBill: บิลเดิม = receiptId เดิม, เก่า�
 });
 
 // ---------- config / ปุ่มลัด ----------
+t('normalizePhone: รับรูปแบบที่คนพิมพ์จริง ปฏิเสธที่ผิด (ตรงกับ Worker)', () => {
+  const R = require('../member/receipt-core');
+  for (const s of ['0812345678', '081-234-5678', '081 234 5678', '(081)2345678', '+66812345678', '66812345678', '๐๘๑๒๓๔๕๖๗๘']) assert.strictEqual(R.normalizePhone(s), '0812345678', s);
+  for (const s of ['', null, undefined, '12345', '0212345678', '081234567', '08123456789', 'abcdefghij']) assert.strictEqual(R.normalizePhone(s), null, String(s));
+});
+t('phoneHotkey: ค่าเริ่มต้น Ctrl+Alt+P, ตั้งเองได้, ผิด→กลับค่าเริ่มต้น, ว่าง=ปิด', () => {
+  assert.strictEqual(K.normalizeConfig(null).phoneHotkey, 'Ctrl+Alt+P');
+  assert.strictEqual(K.normalizeConfig({ phoneHotkey: 'ctrl+alt+f9' }).phoneHotkey, 'Ctrl+Alt+F9');
+  assert.strictEqual(K.normalizeConfig({ phoneHotkey: 'F9' }).phoneHotkey, 'Ctrl+Alt+P');
+  assert.strictEqual(K.normalizeConfig({ phoneHotkey: '' }).phoneHotkey, '');
+});
 t('normalizeHotkey: ต้องมี Ctrl/Alt', () => {
   assert.deepStrictEqual(K.normalizeHotkey('ctrl+alt+m'), { ok: true, accelerator: 'Ctrl+Alt+M' });
   assert.deepStrictEqual(K.normalizeHotkey('Alt+F9'), { ok: true, accelerator: 'Alt+F9' });
@@ -122,7 +133,12 @@ t('readiness: บอกสิ่งที่ยังขาด', () => {
   const full = K.normalizeConfig({ enabled: true, branch: 'W', workerUrl: 'https://a.b', shopKey: 'k', liffId: '123456-abc' });
   assert.strictEqual(K.readiness(full).ready, true);
   assert.strictEqual(K.readiness({ ...full, enabled: false }).ready, false);
-  assert.deepStrictEqual(K.readiness({ ...full, qrMode: 'chat' }).missing, ['LINE OA ID']);
+  assert.deepStrictEqual(K.readiness({ ...full, qrMode: 'chat' }).missing, []); // ไม่พิมพ์ QR = ไม่ต้องใช้ OA ID
+  assert.deepStrictEqual(K.readiness({ ...full, qrMode: 'chat', printQr: true, displayConfirm: false }).missing, ['LINE OA ID']);
+  assert.deepStrictEqual(K.readiness({ ...full, liffId: '' }).missing, ['LIFF ID']); // ยืนยันที่จอต้องใช้ LIFF
+  assert.deepStrictEqual(K.readiness({ ...full, liffId: '', displayConfirm: false }).missing, []);
+  const d0 = K.normalizeConfig({});
+  assert.strictEqual(d0.printQr, false); assert.strictEqual(d0.displayConfirm, true);
 });
 
 // ---------- outbox ----------

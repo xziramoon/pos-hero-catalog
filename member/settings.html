@@ -40,9 +40,10 @@
   <fieldset>
     <legend>การทำงาน</legend>
     <div class="check"><input type="checkbox" id="enabled"><label for="enabled" style="margin:0">เปิดระบบสมาชิก LINE</label></div>
-    <div class="hint">ต้องตั้งโหมดเซียมซีเป็น "เปิด" และติดตั้งตัวช่วยอ่านบิลแล้ว (ใช้ทางพิมพ์เดียวกับเซียมซี)</div>
-    <div class="check"><input type="checkbox" id="printQr"><label for="printQr" style="margin:0">พิมพ์ QR รับใบเสร็จท้ายบิล</label></div>
-    <div class="check"><input type="checkbox" id="showOnDisplay"><label for="showOnDisplay" style="margin:0">โชว์ QR บนจอลูกค้า (เร็ว ๆ นี้)</label></div>
+    <div class="hint">ต้องตั้งโหมดเซียมซีเป็น "เปิด" และติดตั้งตัวช่วยอ่านบิลแล้ว (อ่านบิลทางเดียวกับเซียมซี)</div>
+    <div class="check"><input type="checkbox" id="displayConfirm"><label for="displayConfirm" style="margin:0">ลูกค้ายืนยันสมาชิกที่จอลูกค้า → ตีบิลเสร็จ ใบเสร็จเข้าแชท LINE เอง</label></div>
+    <div class="hint">จอลูกค้าโชว์ QR ตอนมีรายการขาย ลูกค้าสแกนด้วย LINE แล้วกดยืนยัน จอจะขึ้น "ส่งเข้า LINE" (ไม่โชว์ชื่อ) · หรือลูกค้าบอกเบอร์โทร แคชเชียร์กดปุ่มลัดแล้วพิมพ์เบอร์ · ต้องเปิด "จอลูกค้าแสดงรายการ" ด้วย</div>
+    <div class="check"><input type="checkbox" id="printQr"><label for="printQr" style="margin:0">พิมพ์ QR รับใบเสร็จท้ายบิลด้วย (ทางสำรอง เปลืองกระดาษ)</label></div>
   </fieldset>
 
   <fieldset>
@@ -77,6 +78,9 @@
     <label for="scanHotkey">ปุ่มลัดเปิดหน้าต่างสแกนสมาชิก/คูปอง</label>
     <input type="text" id="scanHotkey" class="hk" readonly placeholder="คลิกแล้วกดปุ่มที่ต้องการ">
     <div class="hint">คลิกช่องแล้วกดปุ่มจริง เช่น Ctrl+Alt+M · ต้องมี Ctrl หรือ Alt (ปุ่มเดี่ยวจะชนกับ Sea &amp; Hill) · กด Backspace = ปิดปุ่มลัด · ใช้งานได้ในเฟสบัตรสมาชิก</div>
+    <label for="phoneHotkey">ปุ่มลัดเปิดช่องพิมพ์เบอร์โทรสมาชิก (ลูกค้าบอกเบอร์ที่เคาน์เตอร์)</label>
+    <input type="text" id="phoneHotkey" class="hk" readonly placeholder="คลิกแล้วกดปุ่มที่ต้องการ">
+    <div class="hint">เช่น Ctrl+Alt+P · กด Backspace = ปิดปุ่มลัด (ยังเปิดจากเมนูถาดได้) · ใช้ได้หลังบันทึกและตั้งค่าครบ</div>
   </fieldset>
 
   <div class="bar">
@@ -91,8 +95,8 @@
   var api = window.memberApi;
   var $ = function (id) { return document.getElementById(id); };
   var fields = ['branch', 'posId', 'workerUrl', 'qrMode', 'liffId', 'oaId'];
-  var checks = ['enabled', 'printQr', 'showOnDisplay'];
-  var hotkey = '';
+  var checks = ['enabled', 'displayConfirm', 'printQr'];
+  var hotkey = '', phoneHotkey = '';
   var loaded = false;
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
@@ -107,8 +111,14 @@
     var small = [];
     if (s.pending) small.push('ใบเสร็จรอส่ง ' + s.pending + ' ใบ');
     if (s.lastSend && s.lastSend.at) small.push(s.lastSend.ok ? 'ส่งสำเร็จล่าสุด ' + timeStr(s.lastSend.at) : 'ส่งไม่สำเร็จ ' + timeStr(s.lastSend.at) + ': ' + esc(s.lastSend.error || ''));
+    var MR = { bound: 'ผูกกับสมาชิกแล้ว', quota: 'เกินโควตาส่งเข้าแชทเดือนนี้ (ลูกค้าดูได้ใน "ใบเสร็จของฉัน")', review: 'ยอดไม่ตรง รอตรวจ', push_failed: 'ส่งเข้าแชทไม่สำเร็จ (ลูกค้าอาจยังไม่ได้เพิ่มเพื่อน)', no_session: 'การยืนยันหมดอายุ', used: 'การยืนยันถูกใช้ไปแล้ว', taken: 'บิลนี้ผูกกับคนอื่นแล้ว', rejected: 'Worker ไม่รับบิล' };
+    if (s.session && s.session.phase === 'confirmed') small.push('<b class="ok">ลูกค้ายืนยันแล้ว: คุณ ' + esc(s.session.nickname) + '</b> — บิลถัดไปจะเข้า LINE <button id="cancelSess" style="padding:2px 10px;font-size:13px">ยกเลิก</button>');
+    if (s.lastMember) small.push('สมาชิกล่าสุด: คุณ ' + esc(s.lastMember.nickname || '-') + ' · ' + (s.lastMember.pushed ? 'ส่งเข้า LINE แล้ว ' + timeStr(s.lastMember.at) : esc(MR[s.lastMember.reason] || s.lastMember.reason || '')));
+    if (s.phoneHotkey && s.phoneHotkey.error) small.push('<b class="warn">ปุ่มลัดพิมพ์เบอร์ใช้ไม่ได้:</b> ' + esc(s.phoneHotkey.error));
+    else if (s.phoneHotkey && s.phoneHotkey.active) small.push('พิมพ์เบอร์สมาชิก: กด ' + esc(s.phoneHotkey.active));
     if (s.lastReceipt) small.push('บิลล่าสุด ' + esc(s.lastReceipt.receiptId) + (s.lastReceipt.mismatch ? ' (ยอดไม่ตรง ไม่พิมพ์ QR)' : ''));
-    $('status').innerHTML = h + (small.length ? '<div class="small">' + small.join(' · ') + '</div>' : '');
+    $('status').innerHTML = h + (small.length ? '<div class="small">' + small.join('<br>') + '</div>' : '');
+    var cs = document.getElementById('cancelSess'); if (cs) cs.onclick = function () { api.cancelSession().then(function () { msg('ยกเลิกแล้ว', 'ok'); }); };
   }
 
   function fill(s) {
@@ -119,11 +129,23 @@
     fields.forEach(function (k) { $(k).value = c[k] || ''; });
     checks.forEach(function (k) { $(k).checked = !!c[k]; });
     hotkey = c.scanHotkey || ''; $('scanHotkey').value = hotkey || '(ปิด)';
+    phoneHotkey = c.phoneHotkey || ''; $('phoneHotkey').value = phoneHotkey || '(ปิด)';
     $('shopKey').placeholder = c.hasShopKey ? '•••••••• (ตั้งไว้แล้ว — เว้นว่าง = ใช้ค่าเดิม)' : 'วาง Shop Key';
   }
 
   // จับปุ่มลัดจากการกดจริง
   var KEYMAP = { ' ': 'Space', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', '+': 'Plus' };
+  function capture(el, set) {
+    el.addEventListener('keydown', function (e) {
+      e.preventDefault();
+      if (e.key === 'Backspace' || e.key === 'Delete') { set(''); this.value = '(ปิด)'; return; }
+      if (['Control', 'Alt', 'Shift', 'Meta', 'AltGraph'].indexOf(e.key) >= 0) return;
+      var key = KEYMAP[e.key] || (/^F\d{1,2}$/.test(e.key) ? e.key : (e.code && /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : (e.code && /^Digit\d$/.test(e.code) ? e.code.slice(5) : e.key)));
+      var mods = []; if (e.ctrlKey) mods.push('Ctrl'); if (e.altKey) mods.push('Alt'); if (e.shiftKey) mods.push('Shift');
+      var hk = mods.concat([key]).join('+'); set(hk); this.value = hk;
+    });
+  }
+  capture($('phoneHotkey'), function (v) { phoneHotkey = v; });
   $('scanHotkey').addEventListener('keydown', function (e) {
     e.preventDefault();
     if (e.key === 'Backspace' || e.key === 'Delete') { hotkey = ''; this.value = '(ปิด)'; return; }
@@ -134,7 +156,7 @@
   });
 
   $('save').onclick = function () {
-    var next = { scanHotkey: hotkey };
+    var next = { scanHotkey: hotkey, phoneHotkey: phoneHotkey };
     fields.forEach(function (k) { next[k] = $(k).value.trim(); });
     checks.forEach(function (k) { next[k] = $(k).checked; });
     var key = $('shopKey').value.trim(); if (key) next.shopKey = key;

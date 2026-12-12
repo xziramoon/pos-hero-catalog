@@ -63,7 +63,8 @@ function serveRange(file, type, cache, req, res) {
   });
 }
 
-function createDisplayServer({ port = 8080, heartbeatMs = 10000, getLastMessage = () => ({ type: 'idle' }), assetsDir = __dirname, adsDir = null } = {}) {
+// getExtraMessages: ข้อความเสริมที่จอใหม่ต้องได้ตอนต่อ (เช่น กล่องสมาชิก LINE) — ส่งต่อจาก getLastMessage
+function createDisplayServer({ port = 8080, heartbeatMs = 10000, getLastMessage = () => ({ type: 'idle' }), getExtraMessages = () => [], assetsDir = __dirname, adsDir = null } = {}) {
   const clients = new Set();
   let hb = null;
   const files = { '/display': ['display.html', 'text/html; charset=utf-8'], '/qrcode.js': ['vendor/qrcode.js', 'application/javascript'], '/assets/risu-sheet.jpg': ['assets/risu-sheet.jpg', 'image/jpeg'] };
@@ -98,6 +99,7 @@ function createDisplayServer({ port = 8080, heartbeatMs = 10000, getLastMessage 
       else if (op === 9) { try { socket.write(Buffer.from([0x8a, 0])); } catch (e) { /* ignore */ } }
     });
     try { socket.write(frame(JSON.stringify(getLastMessage()))); } catch (e) { drop(); }
+    try { for (const m of getExtraMessages() || []) socket.write(frame(JSON.stringify(m))); } catch (e) { /* ignore */ }
   });
   return {
     start: () => new Promise((resolve, reject) => {

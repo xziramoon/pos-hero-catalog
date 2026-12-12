@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>เบอร์สมาชิก</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { font-family: 'Leelawadee UI', 'Sarabun', 'Noto Sans Thai', system-ui, sans-serif; background: #FFFDF7; color: #1E1A17; border: 3px solid #B3121F; display: flex; flex-direction: column; -webkit-user-select: none; user-select: none; }
+  header { background: #B3121F; color: #fff; padding: 8px 14px; font-weight: 700; font-size: 16px; -webkit-app-region: drag; display: flex; justify-content: space-between; align-items: center; }
+  header small { font-weight: 400; color: #FFE9A8; font-size: 12px; -webkit-app-region: no-drag; }
+  main { padding: 12px 16px 10px; flex: 1; display: flex; flex-direction: column; gap: 8px; }
+  label { font-size: 14px; color: #5c554f; }
+  input { width: 100%; font: inherit; font-size: 30px; letter-spacing: 2px; padding: 6px 12px; border: 2px solid #C9A227; border-radius: 10px; background: #fff; text-align: center; -webkit-user-select: text; user-select: text; }
+  input:focus { outline: none; border-color: #B3121F; }
+  .res { min-height: 44px; font-size: 15px; line-height: 1.35; text-align: center; display: flex; align-items: center; justify-content: center; }
+  .res.err { color: #B3121F; }
+  .res.ok { color: #1F7A3A; font-weight: 700; font-size: 18px; }
+  .hint { font-size: 12px; color: #8a8178; text-align: center; }
+</style>
+</head>
+<body>
+<header>📞 เบอร์สมาชิก <small>Enter = ผูก · Esc = ปิด</small></header>
+<main>
+  <label for="ph">เบอร์โทรที่ลูกค้าบอก</label>
+  <input id="ph" type="text" inputmode="numeric" maxlength="16" autocomplete="off" spellcheck="false" placeholder="08x-xxx-xxxx" autofocus>
+  <div class="res" id="res"></div>
+</main>
+<script>
+(function () {
+  var ph = document.getElementById('ph'), res = document.getElementById('res'), busy = false;
+  function say(text, cls) { res.textContent = text || ''; res.className = 'res' + (cls ? ' ' + cls : ''); }
+  // ปล่อยให้พิมพ์ได้เฉพาะตัวเลข เว้นวรรค ขีด + ( )
+  ph.addEventListener('input', function () { ph.value = ph.value.replace(/[^0-9๐-๙+\-\s().]/g, ''); if (!busy) say(''); });
+  ph.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { window.phoneApi.close(); return; }
+    if (e.key !== 'Enter' || busy) return;
+    e.preventDefault();
+    var v = ph.value.trim();
+    if (!v) { say('พิมพ์เบอร์โทรก่อน', 'err'); return; }
+    busy = true; ph.disabled = true; say('กำลังค้นหา…');
+    window.phoneApi.submit(v).then(function (r) {
+      if (r && r.ok) {
+        say('✓ ผูกแล้ว: คุณ ' + (r.nickname || 'ลูกค้า') + ' (เช็กชื่อว่าถูกคน)', 'ok');
+        setTimeout(function () { window.phoneApi.close(); }, 1400);
+        return;
+      }
+      busy = false; ph.disabled = false; say((r && r.message) || 'ไม่สำเร็จ ลองใหม่อีกครั้ง', 'err'); ph.focus(); ph.select();
+    }).catch(function () { busy = false; ph.disabled = false; say('ไม่สำเร็จ ลองใหม่อีกครั้ง', 'err'); ph.focus(); });
+  });
+  window.addEventListener('focus', function () { ph.focus(); });
+  ph.focus();
+})();
+</script>
+</body>
+</html>

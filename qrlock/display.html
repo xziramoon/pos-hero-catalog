@@ -64,7 +64,14 @@ body.nw #app{display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns
 #app .s-items{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto;grid-template-areas:"hd" "list" "latest" "tot"}
 #app .list{grid-area:list;position:relative;display:flex;flex-direction:column;justify-content:flex-end;padding:0 calc(14 * var(--u)) calc(8 * var(--u));overflow:hidden}
 #app .wm{position:absolute;left:0;right:0;top:calc(28 * var(--u));text-align:center;font-size:calc(120 * var(--u));font-weight:800;color:#f5e6c6;line-height:1;pointer-events:none}
-#app .rows{position:relative;display:flex;flex-direction:column}
+#app .rows{position:relative;display:flex;flex-direction:column;flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch}
+#app .rows>*{flex:none}
+#app .rows::-webkit-scrollbar{width:calc(6 * var(--u))}
+#app .rows::-webkit-scrollbar-track{background:transparent}
+#app .rows::-webkit-scrollbar-thumb{background:var(--gold-dark);border-radius:999px}
+#app .more{display:none;position:absolute;top:calc(6 * var(--u));left:50%;transform:translateX(-50%);z-index:2;align-items:center;gap:calc(6 * var(--u));font-size:calc(13 * var(--u));font-weight:700;color:var(--red-dark);background:#f6e3bd;border:calc(1 * var(--u)) solid var(--gold-dark);border-radius:999px;padding:calc(4 * var(--u)) calc(12 * var(--u));box-shadow:0 calc(2 * var(--u)) calc(6 * var(--u)) rgba(0,0,0,.18);white-space:nowrap}
+#app .more.on{display:flex}
+#app .more svg{width:calc(14 * var(--u));height:calc(14 * var(--u))}
 #app .row{display:flex;gap:calc(10 * var(--u));align-items:flex-start;padding:calc(10 * var(--u)) 0;border-bottom:calc(1 * var(--u)) solid var(--line)}
 #app .row .no{flex:none;width:calc(20 * var(--u));font-size:calc(13 * var(--u));font-weight:700;color:#8a5a2b;padding-top:calc(2 * var(--u))}
 #app .row .mid{flex:1;min-width:0}
@@ -238,6 +245,36 @@ body.nw #app{display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns
 #app .s-hero.has-ad.portrait .idle-hero .hero-txt{text-align:center}
 #app .s-hero.has-ad.portrait .idle-badge{display:none}
 }
+/* กล่องสมาชิก LINE (ระบบสมาชิก) — ซ้ายบนใต้หัวจอ: ทับได้แค่รายการเก่าสุด ไม่ทับยอดรวม/สินค้าล่าสุด
+   หน้าจ่ายเงินย้ายไปขวา (ไม่ทับยอดที่ต้องจ่าย) · ซ่อนตอนโชว์ QR โอนเงิน กันลูกค้าสแกนผิดอัน */
+#mo{position:fixed;left:calc(10 * var(--u));top:calc(52 * var(--u));z-index:5;display:none;align-items:center;gap:calc(8 * var(--u));max-width:calc(236 * var(--u));background:#fff;color:#1E1A17;border-radius:calc(10 * var(--u));box-shadow:0 calc(3 * var(--u)) calc(14 * var(--u)) rgba(0,0,0,.28);border:calc(3 * var(--u)) solid #06C755;padding:calc(6 * var(--u)) calc(10 * var(--u)) calc(6 * var(--u)) calc(6 * var(--u));text-align:left;font-family:'Noto Sans Thai','Sarabun','Leelawadee UI',system-ui,sans-serif;line-height:1.25}
+#mo.on{display:flex}
+body.nw #app:has(.s-pay)~#mo{left:auto;right:calc(10 * var(--u))}
+#v.qr~#mo{display:none!important}
+#mo .q{flex:none;width:calc(92 * var(--u));line-height:0}
+#mo .q svg{display:block;width:100%;height:auto}
+#mo .h{font-weight:800;font-size:calc(15 * var(--u));color:#06A94D}
+#mo .s{font-size:calc(12 * var(--u));color:#5c554f;margin-top:calc(2 * var(--u))}
+#mo .tk{flex:none;font-size:calc(30 * var(--u));line-height:1;color:#06C755;font-weight:800}
+#mo .nm{font-size:calc(17 * var(--u));font-weight:800;word-break:break-word}
+#mo.ok{background:#F0FFF5}
+/* ยืนยันแล้ว = ป้ายเม็ดยาเล็กกลางแถบหัว ไม่บังรายการ/ยอดเงิน */
+#mo.ok,body.nw #app:has(.s-pay)~#mo.ok{left:50%;right:auto;top:calc(5 * var(--u));transform:translateX(-50%);border-radius:999px;border-width:calc(2 * var(--u));padding:calc(3 * var(--u)) calc(14 * var(--u)) calc(3 * var(--u)) calc(10 * var(--u));gap:calc(6 * var(--u));max-width:calc(300 * var(--u));white-space:nowrap;box-shadow:0 calc(2 * var(--u)) calc(6 * var(--u)) rgba(0,0,0,.25)}
+#mo.ok>div:last-child{display:flex;align-items:baseline;gap:calc(6 * var(--u));min-width:0;overflow:hidden}
+#mo.ok .tk{font-size:calc(17 * var(--u))}
+#mo.ok .nm{font-size:calc(14 * var(--u));word-break:normal;overflow:hidden;text-overflow:ellipsis}
+#mo.ok .s{font-size:calc(11 * var(--u));margin-top:0}
+/* QR สมาชิก = ป้ายสีครีมขอบทองฝังกลางแถบยอดรวมสีแดงเข้ม (ย้ายเข้า .tot ด้วย JS) */
+#app .tot{position:relative}
+#mo.qrs{position:absolute;left:50%;top:50%;right:auto;bottom:auto;transform:translate(-50%,-50%);max-width:none;white-space:nowrap;background:#FFFDF7;border:calc(3 * var(--u)) solid var(--gold-dark);border-radius:calc(14 * var(--u));padding:calc(4 * var(--u)) calc(16 * var(--u)) calc(4 * var(--u)) calc(4 * var(--u));gap:calc(10 * var(--u));box-shadow:0 calc(2 * var(--u)) calc(8 * var(--u)) rgba(0,0,0,.4)}
+#mo.qrs .q{width:calc(72 * var(--u))}
+#mo.qrs .h{color:var(--red);font-size:calc(17 * var(--u))}
+#mo.qrs .s{font-size:calc(12 * var(--u));margin-top:calc(1 * var(--u))}
+#app .tot.hasmo{min-height:calc(96 * var(--u))}
+/* แนวตั้ง: แถบยอดรวมแคบ → ป้าย QR อยู่แถวบนสุดของแถบ ดันยอดเงินลงไปด้านล่าง ไม่ทับกัน */
+@media (orientation: portrait){#mo.qrs{left:50%;top:calc(8 * var(--u));transform:translateX(-50%)}#mo.qrs .q{width:calc(60 * var(--u))}#app .tot.hasmo{min-height:0;padding-top:calc(88 * var(--u))}}
+@media (orientation: portrait){#mo.ok,body.nw #app:has(.s-pay)~#mo.ok{top:calc(50 * var(--u))}
+#app:has(.s-pay)~#mo.ok,body.nw #app:has(.s-pay)~#mo.ok{top:calc(5 * var(--u))}}
 /* ฉากคั่นต้องคงอยู่เป็นเลเยอร์โปร่งใส (opacity 0) ตลอด ห้ามซ่อนด้วย display/visibility — Chrome จะทิ้งภาพที่วาดไว้ แล้วต้องวาดรัศมีเต็มจอใหม่ตอนโผล่ (แท็บเล็ตค้าง ~100ms)
    ยิงชิ้นแรก: ริสุซังรับของ (คลิป risu-scan) เต็มจอแวบหนึ่ง แล้ววงแดงหดเข้าการ์ด "เพิ่งยิง" หน้าตะกร้าไหลเข้ามา */
 #intro{position:fixed;inset:0;z-index:5;display:none;opacity:0;will-change:transform,opacity;transform-origin:var(--ox,50%) var(--oy,80%);flex-direction:column;align-items:center;justify-content:center;overflow:hidden;pointer-events:none;background:repeating-conic-gradient(from 0deg at 50% 45%,rgba(243,207,107,.16) 0 7deg,transparent 7deg 18deg),radial-gradient(circle at 50% 45%,#c21d36 0,var(--red) 45%,var(--red-dark) 100%);font-family:'Noto Sans Thai','Sarabun','Leelawadee UI',system-ui,sans-serif}
@@ -525,10 +562,9 @@ function items(d) {
   const last = list[list.length - 1];
   const sum = list.reduce((s, it) => s + lineAmt(it), 0);
   const mismatch = d.mismatch ?? Math.abs(sum - d.total) > 0.005;
-  const maxOlder = isTablet() ? 4 : (isLandscape() ? 3 : 4);
   const older = mismatch ? [] : list.slice(0, -1);
-  const shown = older.slice(-maxOlder);
-  const hidden = older.length - shown.length;
+  const shown = older; // รายการก่อนหน้าทั้งหมด — พื้นที่ไม่พอให้ปัดเลื่อนดูได้ (เริ่มที่ล่างสุด = ใหม่สุด)
+  const hidden = 0;
   const pieces = list.reduce((s, it) => s + (Number.isInteger(+it.qty) ? +it.qty : 1), 0);
   const count = mismatch ? 'ยอดจาก POS' : `${list.length} รายการ · ${pieces} ชิ้น`;
   const rows = shown.map((it, i) => itemRow(it, hidden + i + 1)).join('');
@@ -620,20 +656,30 @@ function fitText(el) {
   };
   for (let s = 1; over() && s > 0.35;) { s *= 0.92; kids.forEach((k, i) => { k.style.fontSize = (base[i] * s) + 'px'; }); }
 }
+// รายการก่อนหน้าเลื่อนดูได้ด้วยการปัดนิ้ว/ล้อเมาส์: เริ่มที่ล่างสุด (ใหม่สุด) + ป้าย "ก่อนหน้าอีก N รายการ" บอกว่ามีข้างบน (แตะ = เลื่อนขึ้น)
 function trimRows(app) {
   const list = app.querySelector('.s-items .list'), rows = list && list.querySelector('.rows');
   if (!rows) return;
-  const ls = getComputedStyle(list);
-  const avail = () => list.clientHeight - parseFloat(ls.paddingTop) - parseFloat(ls.paddingBottom);
-  const need = () => [...list.children].reduce((h, c) => h + (getComputedStyle(c).position === 'absolute' ? 0 : c.offsetHeight), 0);
-  let n = +rows.dataset.hidden || 0;
-  while (need() > avail() + 1) {
-    const r = rows.querySelector('.row'); if (!r) break;
-    r.remove(); n++;
-    let chip = rows.querySelector('.chip');
-    if (!chip) { chip = document.createElement('div'); chip.className = 'chip'; chip.innerHTML = ICON_UP + '<span></span>'; rows.prepend(chip); }
-    chip.querySelector('span').textContent = `ก่อนหน้าอีก ${n} รายการ`;
+  let more = list.querySelector('.more');
+  if (!more) {
+    more = document.createElement('div'); more.className = 'more'; more.innerHTML = ICON_UP + '<span></span>'; list.appendChild(more);
+    more.addEventListener('click', () => { try { rows.scrollBy({ top: -rows.clientHeight * 0.8, behavior: 'smooth' }); } catch (e) { rows.scrollTop -= rows.clientHeight * 0.8; } });
+    // ล็อกที่ล่างสุด (ใหม่สุด) จนกว่าลูกค้าจะปัดขึ้นเอง; พื้นที่เปลี่ยน (แถบยอดรวม/QR โผล่ ฟอนต์โหลดเสร็จ) ก็ยังตามลงล่างสุด
+    // เลิกล็อกเฉพาะตอนลูกค้าปัด/หมุนล้อเอง (ไม่ใช้ scroll event ตัดสิน เพราะเลย์เอาต์ยังขยับตอนโหลดฟอนต์ จะเข้าใจผิดว่าผู้ใช้เลื่อนเอง); ปัดกลับมาล่างสุด = ล็อกใหม่
+    rows.__pin = true;
+    ['touchmove', 'wheel', 'mousedown'].forEach((ev) => rows.addEventListener(ev, () => { rows.__pin = false; }, { passive: true }));
+    rows.addEventListener('scroll', () => { if (rows.scrollHeight - rows.clientHeight - rows.scrollTop < 6) rows.__pin = true; upd(); }, { passive: true });
+    [60, 300, 900, 2000].forEach((ms) => setTimeout(() => { if (rows.isConnected && rows.__pin) { rows.scrollTop = rows.scrollHeight; upd(); } }, ms));
+    try { new ResizeObserver(() => { if (rows.__pin) rows.scrollTop = rows.scrollHeight; upd(); }).observe(rows); } catch (e) { /* เบราว์เซอร์เก่า: ไม่ตามขนาด */ }
   }
+  const upd = () => {
+    let n = 0;
+    for (const r of rows.querySelectorAll('.row')) { if (r.offsetTop + r.offsetHeight <= rows.scrollTop + 4) n++; else break; }
+    more.classList.toggle('on', n > 0);
+    more.querySelector('span').textContent = `ก่อนหน้าอีก ${n} รายการ`;
+  };
+  if (!rows.dataset.init) { rows.dataset.init = '1'; rows.scrollTop = rows.scrollHeight; }
+  upd();
 }
 // พื้นที่สูงไม่พอ (เช่นแถบเบราว์เซอร์กินจอ): โฆษณาข้างการ์ดเหลือเล็กเกินไปก็ซ่อน, หน้าขอบคุณ/ต้อนรับย่อมาสคอตลงจนพอดี
 function fitHeight(app) {
@@ -764,10 +810,27 @@ function thVoice(){try{var vs=speechSynthesis.getVoices().filter(function(v){ret
  return vs.filter(function(v){return /premwadee|achara|female|หญิง|google/i.test(v.name)})[0]||vs[0]||null}catch(e){return null}}
 try{speechSynthesis.onvoiceschanged=function(){}}catch(e){}
 function speak(){try{if(!window.speechSynthesis)return;var u=new SpeechSynthesisUtterance('เงินเข้าแล้วค่ะ');u.lang='th-TH';var v=thVoice();if(v)u.voice=v;u.rate=.95;u.pitch=1.1;u.volume=1;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
+// กล่องสมาชิก LINE: m.state = qr | confirmed | sending | sent | queued | review | none
+/* QR สมาชิกฝังในแถบยอดรวม (.tot) — ไม่ลอยทับรายการ; หน้าที่ไม่มีแถบยอดรวม (จ่ายเงิน/ต้อนรับ) ซ่อน QR ไว้ */
+var MOEL=document.getElementById('mo'),MOS=null;
+function placeMO(){var o=MOEL;if(!o)return;var t=document.querySelector('#app .tot'),i,a=document.querySelectorAll('#app .tot.hasmo');
+ for(i=0;i<a.length;i++)if(a[i]!==t||!(MOS&&MOS.state==='qr'))a[i].classList.remove('hasmo');
+ if(MOS&&MOS.state==='qr'){if(t){if(o.parentNode!==t)t.appendChild(o);t.classList.add('hasmo');o.style.display=''}else{if(o.parentNode!==document.body)document.body.appendChild(o);o.style.display='none'}}
+ else{if(o.parentNode!==document.body)document.body.appendChild(o);o.style.display=''}}
+try{new MutationObserver(function(){requestAnimationFrame(placeMO)}).observe(document.getElementById('app'),{childList:true})}catch(x){}
+var MOT=null;function MO(m){var o=document.getElementById('mo');if(!o)return;clearTimeout(MOT);var s=m&&m.state,h='';
+ if(s==='qr'&&m.url){try{var q=qrcode(0,'M');q.addData(m.url);q.make();h='<div class="q">'+q.createSvgTag({cellSize:4,margin:1,scalable:true})+'</div><div><div class="h">สมาชิก LINE</div><div class="s">สแกนด้วยแอป LINE<br>หรือบอกเบอร์โทร</div></div>'}catch(x){h=''}}
+ else if(s==='confirmed')h='<div class="tk">✓</div><div><div class="nm">'+'ส่งเข้า LINE'+'</div></div>';
+ else if(s==='sending')h='<div class="tk">⏳</div><div><div class="nm">'+'กำลังส่งเข้า LINE'+'</div></div>';
+ else if(s==='sent')h='<div class="tk">✓</div><div><div class="nm">'+'ส่งเข้า LINE แล้ว'+'</div><div class="s">'+'ขอบคุณค่ะ'+'</div></div>';
+ else if(s==='queued')h='<div class="tk">✓</div><div><div class="nm">'+'บันทึกแล้ว'+'</div><div class="s">'+'ใบเสร็จจะเข้า LINE เมื่อเน็ตกลับมา'+'</div></div>';
+ else if(s==='review')h='<div class="tk">📞</div><div><div class="nm">'+'ร้านจะตรวจบิลก่อน'+'</div><div class="s">'+'แล้วส่งเข้า LINE'+'</div></div>';
+ MOS=h?m:null;o.className=h?('on'+(s==='qr'?' qrs':' ok')):'';o.innerHTML=h;placeMO();
+ if(h&&m.hideAfterMs)MOT=setTimeout(function(){MO({state:'none'})},m.hideAfterMs)}
 function connect(){clearTimeout(retry);if(ws){ws.onopen=ws.onmessage=ws.onclose=ws.onerror=null;try{ws.close()}catch(e){}}
  ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');lastRx=Date.now();var me=ws;
  me.onopen=function(){lastRx=Date.now();st.style.display='none'};
- me.onmessage=function(e){lastRx=Date.now();st.style.display='none';try{var m=JSON.parse(e.data);if(m.type!=='ping')render(m)}catch(x){}};
+ me.onmessage=function(e){lastRx=Date.now();st.style.display='none';try{var m=JSON.parse(e.data);if(m.type==='member')MO(m);else if(m.type!=='ping')render(m)}catch(x){}};
  me.onclose=function(){st.style.display='block';retry=setTimeout(connect,3000)};me.onerror=function(){try{me.close()}catch(e){}}}
 // สายเงียบเกิน 25 วิ (heartbeat มาทุก 10 วิ) = ถือว่าหลุด ต่อใหม่ทันที; ต่อใหม่ทุกครั้งที่ตื่น/กลับมาหน้านี้/เน็ตกลับมา
 function check(){if(!ws||(ws.readyState!==1&&ws.readyState!==0)||Date.now()-lastRx>25000){st.style.display='block';connect()}}

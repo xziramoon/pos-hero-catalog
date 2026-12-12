@@ -30,6 +30,12 @@ function createClient({ getConfig, fetchFn = globalThis.fetch }) {
   }
   return {
     sendReceipt: (payload) => call('/member/api/receipts', { method: 'POST', body: payload }),
+    // ยืนยันสมาชิกที่จอลูกค้า
+    createSession: ({ posId } = {}) => call('/member/api/sessions', { method: 'POST', body: { posId: posId || null } }),
+    sessionStatus: (id) => call('/member/api/sessions/' + encodeURIComponent(id)),
+    // แคชเชียร์พิมพ์เบอร์ลูกค้า → session ที่ยืนยันแล้ว (ไม่ต้องสแกน QR)
+    sessionByPhone: ({ posId, phone } = {}) => call('/member/api/sessions/by-phone', { method: 'POST', body: { posId: posId || null, phone } }),
+    cancelSession: (id) => call('/member/api/sessions/' + encodeURIComponent(id) + '/cancel', { method: 'POST', body: {} }),
     health: () => call('/health')
   };
 }
