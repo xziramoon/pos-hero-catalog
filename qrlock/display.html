@@ -275,8 +275,31 @@ body.nw #app:has(.s-pay)~#mo{left:auto;right:calc(10 * var(--u))}
 @media (orientation: portrait){#mo.qrs{left:50%;top:calc(8 * var(--u));transform:translateX(-50%)}#mo.qrs .q{width:calc(60 * var(--u))}#app .tot.hasmo{min-height:0;padding-top:calc(88 * var(--u))}}
 @media (orientation: portrait){#mo.ok,body.nw #app:has(.s-pay)~#mo.ok{top:calc(50 * var(--u))}
 #app:has(.s-pay)~#mo.ok,body.nw #app:has(.s-pay)~#mo.ok{top:calc(5 * var(--u))}}
+/* ฉากคั่นต้องคงอยู่เป็นเลเยอร์โปร่งใส (opacity 0) ตลอด ห้ามซ่อนด้วย display/visibility — Chrome จะทิ้งภาพที่วาดไว้ แล้วต้องวาดรัศมีเต็มจอใหม่ตอนโผล่ (แท็บเล็ตค้าง ~100ms)
+   ยิงชิ้นแรก: ริสุซังรับของ (คลิป risu-scan) เต็มจอแวบหนึ่ง แล้ววงแดงหดเข้าการ์ด "เพิ่งยิง" หน้าตะกร้าไหลเข้ามา */
+#intro{position:fixed;inset:0;z-index:5;display:none;opacity:0;will-change:transform,opacity;transform-origin:var(--ox,50%) var(--oy,80%);flex-direction:column;align-items:center;justify-content:center;overflow:hidden;pointer-events:none;background:repeating-conic-gradient(from 0deg at 50% 45%,rgba(243,207,107,.16) 0 7deg,transparent 7deg 18deg),radial-gradient(circle at 50% 45%,#c21d36 0,var(--red) 45%,var(--red-dark) 100%);font-family:'Noto Sans Thai','Sarabun','Leelawadee UI',system-ui,sans-serif}
+body.nw #intro{display:flex}
+body.nw #intro.on{animation:introIn .3s ease-out both}
+body.nw #intro.out{animation:introOut .42s cubic-bezier(.5,0,.75,0) forwards}
+#intro .card{display:flex;flex-direction:column;align-items:center;gap:calc(16 * var(--u))}
+/* โหมดการ์ดเด้งกลางจอ (?intro=card): ไม่มีชั้นเต็มจอ — หน้าตะกร้าขึ้นทันที การ์ดเล็กเด้งทับแล้วบินเข้าการ์ด "เพิ่งยิง" (GPU ทำงานน้อยกว่ามาก) */
+body.nw #intro.cm,body.nw #intro.cm.on,body.nw #intro.cm.out{background:none;opacity:1;transform:none;will-change:auto;animation:none}
+#intro.cm .card{gap:calc(10 * var(--u));padding:calc(16 * var(--u)) calc(22 * var(--u)) calc(14 * var(--u));background:radial-gradient(circle at 50% 35%,#c21d36 0,var(--red) 55%,var(--red-dark) 100%);border:calc(4 * var(--u)) solid var(--gold);border-radius:calc(26 * var(--u));box-shadow:0 calc(14 * var(--u)) calc(40 * var(--u)) rgba(40,0,8,.45);opacity:0;will-change:transform,opacity}
+#intro.cm.on .card{animation:introPop .45s cubic-bezier(.3,1.4,.5,1) both}
+#intro.cm.out .card{animation:cardOut .45s cubic-bezier(.5,0,.75,0) forwards}
+#intro.cm .clip{height:min(44vh,calc(230 * var(--u)));animation:none;box-shadow:none;border-width:calc(3 * var(--u))}
+#intro.cm .msg{font-size:calc(24 * var(--u))}
+@keyframes cardOut{from{opacity:1;transform:none}to{opacity:0;transform:translate(var(--dx,0),var(--dy,0)) scale(.2)}}
+#intro .clip{position:relative;height:min(62vh,calc(330 * var(--u)));aspect-ratio:400/542;border-radius:calc(22 * var(--u));overflow:hidden;background:#efe9e3;border:calc(4 * var(--u)) solid var(--gold);box-shadow:0 calc(10 * var(--u)) calc(30 * var(--u)) rgba(40,0,8,.55);will-change:transform;animation:introPop .45s .05s cubic-bezier(.3,1.4,.5,1) both}
+#intro .clip video,#intro .clip img{display:block;width:100%;height:100%;object-fit:cover}
+#intro .msg{position:relative;font-size:calc(30 * var(--u));font-weight:800;color:var(--gold);text-shadow:0 calc(2 * var(--u)) 0 var(--red-dark);will-change:transform;animation:introPop .45s .2s cubic-bezier(.3,1.4,.5,1) both}
+@keyframes introIn{from{opacity:0;transform:scale(1.06)}to{opacity:1;transform:none}}
+@keyframes introOut{from{opacity:1;transform:none}to{opacity:0;transform:scale(.08)}}
+@keyframes introPop{0%{opacity:0;transform:scale(.6)}70%{opacity:1;transform:scale(1.04)}100%{opacity:1;transform:none}}
+#app.enter .s-items .latest{transform-origin:50% 50%;will-change:transform;animation:introPop .45s .25s cubic-bezier(.3,1.4,.5,1) both}
+@media (prefers-reduced-motion: reduce){#intro{display:none!important}#app.enter *{animation:none!important}}
 </style></head><body>
-<video id="nv" muted playsinline loop></video><div id="aw">แตะหน้าจอ 1 ครั้ง เพื่อกันจอดับ (ให้รับ QR ได้ตลอด)</div><div id="st">⚠ ไม่ได้เชื่อมต่อ</div><div id="v"></div><div id="app"></div><div id="mo" aria-live="polite"></div>
+<video id="nv" muted playsinline loop></video><div id="aw">แตะหน้าจอ 1 ครั้ง เพื่อกันจอดับ (ให้รับ QR ได้ตลอด)</div><div id="st">⚠ ไม่ได้เชื่อมต่อ</div><div id="v"></div><div id="app"></div><div id="intro" aria-hidden="true"></div>
 <script src="/qrcode.js"></script>
 <script>
 var ADS=(function(){
@@ -673,12 +696,67 @@ function fitHeight(app) {
 }
 function fitAll(app) { try { app.querySelectorAll(FIT).forEach(fitText); trimRows(app); fitHeight(app); } catch (e) { /* จัดขนาดพลาดต้องไม่กระทบการแสดงผล */ } }
 
+/* ยิงชิ้นแรก (หน้าต้อนรับ/ขอบคุณ → หน้าตะกร้า): ฉากคั่นสั้น ๆ ริสุซังรับของ ไม่บังนานเพราะแคชเชียร์ยิงต่อเร็ว
+   หน้าตะกร้าวาดรอข้างใต้ทันที (ยอด/รายการถูกต้องเสมอ) ฉากคั่นแค่ทับไว้แล้วหดเข้าการ์ด "เพิ่งยิง" */
+const INTRO_MS = 1800;
+const INTRO = (() => {
+  const el = document.getElementById('intro');
+  const none = { play() {}, stop() {}, mode: () => 'off' };
+  if (!el || !RV) return none;
+  // โหมด: ?intro=full|card|off ในลิงก์ (ไว้ทดสอบ) ชนะค่าจากเคาน์เตอร์ (scanIntro ในข้อความล่าสุด) — ไม่มีทั้งคู่ = เต็มจอ
+  const forced = (location.search.match(/[?&]intro=(full|card|off)(?:&|$)/) || [])[1];
+  const mode = () => forced || window.SCAN_INTRO || 'full';
+  let base = '';
+  el.className = base;
+  el.innerHTML = `<div class="card"><div class="clip"><video src="/assets/risu-scan.mp4" poster="${RISU.basket}" muted playsinline preload="auto"></video></div><div class="msg">รับรายการแล้วค่ะ!</div></div>`;
+  const v = el.querySelector('video');
+  v.muted = true;
+  v.addEventListener('error', () => { const i = document.createElement('img'); i.src = RISU.basket; i.alt = ''; v.replaceWith(i); });
+  try { fetch('/assets/risu-scan.mp4').then(r => r.ok ? r.blob() : null).then(b => { if (b) v.src = URL.createObjectURL(b); }).catch(() => {}); } catch (e) { /* ใช้ URL เดิม */ }
+  let t0 = null, t1 = null, t2 = null;
+  const app = () => document.getElementById('app');
+  // ย้อนคลิปรอไว้ที่เฟรมแรกตอนซ่อนอยู่ รอบหน้าจะได้ไม่ต้อง seek ตอนกำลังโชว์ (แท็บเล็ตสะดุด ~80ms)
+  const rewind = () => { try { v.pause(); if (v.currentTime > 0) v.currentTime = 0; } catch (e) { /* ignore */ } };
+  function stop() { clearTimeout(t0); clearTimeout(t1); clearTimeout(t2); el.className = base; rewind(); app().classList.remove('enter'); }
+  function play() {
+    stop(); base = mode() === 'card' ? 'cm' : ''; void el.offsetWidth; el.className = base + ' on';
+    try { const p = v.play(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* poster ยังแสดง */ }
+    t1 = setTimeout(() => {
+      const c = app().querySelector('.s-items .latest');
+      if (c) {
+        const r = c.getBoundingClientRect(), cx = Math.round(r.left + r.width / 2), cy = Math.round(r.top + r.height / 2);
+        el.style.setProperty('--ox', cx + 'px'); el.style.setProperty('--oy', cy + 'px');
+        const k = el.querySelector('.card').getBoundingClientRect();
+        el.style.setProperty('--dx', Math.round(cx - (k.left + k.width / 2)) + 'px'); el.style.setProperty('--dy', Math.round(cy - (k.top + k.height / 2)) + 'px');
+      }
+      el.className = base + ' on out'; app().classList.add('enter');
+      t2 = setTimeout(() => { el.className = base; app().classList.remove('enter'); rewind(); }, 750);
+    }, INTRO_MS);
+  }
+  return { play, stop, mode };
+})();
+
 const SCREENS = {welcome, items, pay, thanks};
 let current = null;
 function draw(data){ current = data; const app = document.getElementById('app'); app.innerHTML = (SCREENS[data.screen] || welcome)(data); try { ADS.mount(app); } catch (e) { /* โฆษณาพังต้องไม่กระทบหน้าหลัก */ } try { wireVids(app); } catch (e) { /* คลิปพังต้องไม่กระทบหน้าหลัก */ } fitAll(app); try { planIdle(data); } catch (e) { /* ignore */ } }
 function render(data){
+  const first = data.screen === 'items' && !!current && (current.screen === 'welcome' || current.screen === 'thanks');
+  if (data.screen !== 'items') INTRO.stop();
   // หน้าต้อนรับ/ขอบคุณห้ามวาดซ้ำระหว่างแสดง ไม่งั้นแอนิเมชันเริ่มใหม่
   if (current && current.screen === data.screen && ((data.screen === 'welcome' && String(current.shopName) === String(data.shopName)) || (data.screen === 'thanks' && +current.thanks.change === +data.thanks.change))) return;
+  const im = first ? INTRO.mode() : 'off';
+  if (first && im === 'off') { draw(data); return; }
+  if (first && im === 'card') {
+    // โหมดการ์ด: หน้าตะกร้าขึ้นก่อน แล้วค่อยเด้งการ์ดเฟรมถัดไป (งานวาดไม่ชนกัน)
+    draw(data);
+    requestAnimationFrame(() => { if (current && current.screen === 'items') { try { INTRO.play(); } catch (err) { /* ignore */ } } });
+    return;
+  }
+  if (first) {
+    let ok = false;
+    try { INTRO.play(); ok = true; } catch (err) { /* ฉากคั่นพังต้องไม่กระทบหน้าหลัก */ }
+    if (ok && RV) { current = data; setTimeout(() => { if (current === data) draw(data); }, 320); return; }
+  }
   draw(data);
 }
 matchMedia('(orientation: landscape)').addEventListener('change', () => { if (!current) return; try { ADS.snap(document.getElementById('app')); } catch (e) { /* ignore */ } draw(current); });
@@ -701,7 +779,7 @@ var RVOLD=!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').ma
 function mascotVid(n,cls,w){return RVOLD?'<video class="mascot vid" src="/assets/risu-'+n+'.mp4" data-cls="'+cls+'" style="--w:'+w+'" autoplay muted loop playsinline preload="auto" aria-hidden="true"></video>':mascot(cls,w)}
 function wireOldVid(){var mv=v.querySelector('video.mascot');if(!mv)return;mv.muted=true;mv.addEventListener('error',function(){mv.outerHTML=mascot(mv.getAttribute('data-cls'),mv.style.getPropertyValue('--w'))});try{var p=mv.play();if(p&&p.catch)p.catch(function(){})}catch(e){}}
 function bg(p){document.documentElement.classList.toggle('paidbg',!!p);document.body.classList.toggle('paidbg',!!p)}
-function render(m){clearInterval(timer);bg(false);v.className='';if(m.shopName)SHOP=m.shopName;
+function render(m){clearInterval(timer);bg(false);v.className='';if(m.shopName)SHOP=m.shopName;if(m.scanIntro==='full'||m.scanIntro==='card'||m.scanIntro==='off')window.SCAN_INTRO=m.scanIntro;
  if(['show_qr','paid','expired','cancelled'].indexOf(m.type)>=0)showOld();
  if(m.type==='show_qr'){v.className='qr';var q=qrcode(0,'M');q.addData(m.payload);q.make();
   v.innerHTML=shop()+'<div class="qrcard">'+q.createSvgTag({cellSize:6,margin:2,scalable:true})+'</div><div class="amt">฿ '+esc(m.amount)+'</div><div class="bar" id="bar"><i id="fill"></i></div><div class="sub">สแกนจ่ายด้วยแอปธนาคาร · เหลือเวลา <b id="t"></b> วินาที</div>'+mascotVid('qr','m-wave','min(34vw,22vh)');wireOldVid();

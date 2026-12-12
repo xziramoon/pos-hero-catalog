@@ -16,7 +16,7 @@ const { createPhone, ADDR_RE, PKG_RE } = require('./phone');
 let receiptQr = null; // QR ท้ายใบเสร็จ (ใช้ร่วมกับโมดูลเซียมซี) — โหลดไม่ได้ = ปุ่มพิมพ์ท้ายใบเสร็จใช้ไม่ได้ แต่ QR ล็อกยอดปกติ
 try { receiptQr = require('../fortune/receipt-qr').shared; } catch (e) { console.warn('[qrlock] receipt-qr load failed:', e && e.message); }
 
-const DEFAULTS = { enabled: false, machineName: 'เครื่อง 1', bank: '', qrTemplate: '', shopName: '', expirySec: 180, warnAmountOver: 10000, hotkey: 'F9', transferCodes: ['02'], displayPort: 8080, autoType: { enabled: false, windowTitleContains: '', keys: [] },
+const DEFAULTS = { enabled: false, machineName: 'เครื่อง 1', bank: '', qrTemplate: '', shopName: '', scanIntro: 'full', expirySec: 180, warnAmountOver: 10000, hotkey: 'F9', transferCodes: ['02'], displayPort: 8080, autoType: { enabled: false, windowTitleContains: '', keys: [] },
   phone: { enabled: false, adbPath: '', address: '', payPackage: '', payHotkey: 'Ctrl+F10', displayHotkey: 'Ctrl+F11', autoDisplayOnQr: false, paidBackToDisplay: false, paidSoundOnPhone: false } };
 const phoneCfg = () => ({ ...DEFAULTS.phone, ...(cfg.phone || {}) });
 let phone = null, phoneKeys = [];
@@ -37,7 +37,9 @@ function matchLog(rec) {
     fs.appendFileSync(f, JSON.stringify(rec) + '\n');
   } catch (e) { /* ignore */ }
 }
-function send(msg) { msg = { shopName: cfg.shopName || undefined, ...msg }; lastMsg = msg; if (server) server.broadcast(msg); }
+// scanIntro: แอนิเมชันตอนยิงชิ้นแรกบนจอลูกค้า ('full' เต็มจอ / 'card' การ์ดกลางจอ / 'off' ปิด) — แนบไปทุกข้อความ จอใช้ค่าล่าสุด
+const INTRO_MODES = ['full', 'card', 'off'];
+function send(msg) { msg = { shopName: cfg.shopName || undefined, scanIntro: cfg.scanIntro || 'full', ...msg }; lastMsg = msg; if (server) server.broadcast(msg); }
 // กล่องสมาชิก LINE บนจอลูกค้า (ระบบสมาชิก) — แยกจากหน้าจอหลัก ไม่แตะ lastMsg/QR ล็อกยอด
 let lastOverlay = null;
 function showOverlay(msg) {
@@ -238,6 +240,7 @@ function openSettings() {
 async function applyConfig(input) {
   const n = { ...cfg, ...input };
   n.expirySec = Math.max(30, parseInt(n.expirySec, 10) || 180);
+  if (!INTRO_MODES.includes(n.scanIntro)) n.scanIntro = 'full';
   n.warnAmountOver = Math.max(0, parseFloat(n.warnAmountOver) || 0);
   n.displayPort = parseInt(n.displayPort, 10);
   if (!(n.displayPort > 0 && n.displayPort < 65536)) return { ok: false, error: 'พอร์ตไม่ถูกต้อง' };
