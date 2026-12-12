@@ -200,6 +200,15 @@
     return Math.ceil(el.getBoundingClientRect().height);
   };
 
+  // ระบบสมาชิก LINE: c = { url, title, lines:[...] } — QR รับใบเสร็จ (ไม่ใช่ QR จ่ายเงิน) คืนความสูง (px)
+  window.renderMemberQr = function (c) {
+    var el = document.getElementById('slip');
+    var lines = (c.lines || []).map(function (l) { return '<div class="n">' + esc(l) + '</div>'; }).join('');
+    el.innerHTML = '<div class="pq"><div class="cut"></div><div class="t">' + esc(c.title || 'สแกนรับใบเสร็จใน LINE') + '</div>' +
+      '<div class="qr">' + qrSvg(c.url) + '</div>' + lines + '</div>';
+    return Math.ceil(el.getBoundingClientRect().height);
+  };
+
   window.renderCoupon = function (c) {
     var el = document.getElementById('slip');
     el.innerHTML = '<div class="cp"><div class="cut"></div>' +

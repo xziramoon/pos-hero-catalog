@@ -21,6 +21,10 @@ try {
 let fortune = null;
 try { fortune = require('./fortune/fortune-main'); } catch (e) { console.warn('[fortune] load failed:', e && e.message); fortune = null; }
 
+// ระบบสมาชิก LINE (ใบเสร็จอิเล็กทรอนิกส์) — โมดูลแยกใน ./member ค่าเริ่มต้นปิด; พังตรงนี้ต้องไม่กระทบ POS/เซียมซี/การตัดกระดาษ
+let member = null;
+try { member = require('./member'); } catch (e) { console.warn('[member] load failed:', e && e.message); member = null; }
+
 // QR ล็อกยอด — โมดูลแยกใน ./qrlock ปิดได้ใน qrlock-config.json; พังตรงนี้ต้องไม่กระทบ POS
 let qrlock = null;
 try { qrlock = require('./qrlock/qrlock-main'); } catch (e) { console.warn('[qrlock] load failed:', e && e.message); qrlock = null; }
@@ -214,6 +218,7 @@ function refreshTrayMenu() {
     { label: '📱 ข้อมูลเชื่อมต่อมือถือ (IP/Token)', click: () => showRelayInfoDialog() },
     { type: 'separator' },
     ...(fortune ? (() => { try { return fortune.trayItems(); } catch (e) { return []; } })() : []),
+    ...(member ? (() => { try { return member.trayItems(); } catch (e) { return []; } })() : []),
     ...(qrlock ? (() => { try { return qrlock.trayItems(); } catch (e) { return []; } })() : []),
     ...(custdisplay && qrlock ? (() => { try { return custdisplay.trayItems(); } catch (e) { return []; } })() : []),
     { label: '🔄 ตรวจสอบอัปเดต', click: () => {
@@ -344,7 +349,17 @@ app.whenReady().then(() => {
   startNetworkWatcher();
 
   try {
-    if (fortune) fortune.init({ app, getMainWindow: () => mainWindow, buildRaster: buildEscPosRaster, getCatalogItems: () => { try { return catalog && catalog.listForLookup ? catalog.listForLookup() : []; } catch (e) { return []; } }, onChange: () => { try { refreshTrayMenu(); } catch (e) { /* ignore */ } } });
+    if (member) {
+      member.init({
+        app, ipcMain, BrowserWindow,
+        renderQr: (c) => require('./fortune/slip-renderer').renderMemberQr(c, buildEscPosRaster),
+        onChange: () => { try { refreshTrayMenu(); } catch (e) { /* ignore */ } }
+      });
+    }
+  } catch (e) { console.warn('[member] init failed:', e && e.message); member = null; }
+
+  try {
+    if (fortune) fortune.init({ app, member, getMainWindow: () => mainWindow, buildRaster: buildEscPosRaster, getCatalogItems: () => { try { return catalog && catalog.listForLookup ? catalog.listForLookup() : []; } catch (e) { return []; } }, onChange: () => { try { refreshTrayMenu(); } catch (e) { /* ignore */ } } });
   } catch (e) { console.warn('[fortune] init failed:', e && e.message); }
 
   try { if (qrlock) qrlock.init({ app, onChange: () => { try { refreshTrayMenu(); } catch (e) { /* ignore */ } } }); } catch (e) { console.warn('[qrlock] init failed:', e && e.message); }
@@ -579,6 +594,7 @@ ipcMain.handle('print:raw', async (_event, arg) => {
 
 app.on('before-quit', () => {
   try { if (fortune) fortune.shutdown(); } catch (e) { /* ignore */ }
+  try { if (member) member.shutdown(); } catch (e) { /* ignore */ }
   try { if (custdisplay) custdisplay.shutdown(); } catch (e) { /* ignore */ }
   try { if (qrlock) qrlock.shutdown(); } catch (e) { /* ignore */ }
   isQuitting = true;
