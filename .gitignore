@@ -11,3 +11,9 @@ test/fixtures/out/
 display-app/.gradle/
 display-app/**/build/
 display-app/local.properties
+
+# ไฟล์ส่วนตัวของร้าน (ไฟล์ spool บิลจริง, ลิงก์, คีย์) — repo นี้ public ห้าม commit
+_PRIVATE_do_not_commit/
+*.SPL
+*.spl
+member-config.json
