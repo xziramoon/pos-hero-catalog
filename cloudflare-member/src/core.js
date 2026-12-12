@@ -79,7 +79,8 @@ export function validateReceipt(p, { keyBranch, now }) {
       received: numOrNull(p.received),
       change: numOrNull(p.change),
       rawText: rawLines ? rawLines.join('\n') : null,
-      mismatch: !!(p.mismatch || chk.mismatch)
+      mismatch: !!(p.mismatch || chk.mismatch),
+      sessionId: typeof p.sessionId === 'string' && /^[A-Z2-9]{10}$/.test(p.sessionId) ? p.sessionId : null
     }
   };
 }
@@ -148,3 +149,70 @@ export function parseChatCommand(text) {
   const m = String(text || '').trim().match(/^ใบเสร็จ\s+([A-Za-z0-9-]{10,60})$/);
   return m ? (parseReceiptId(m[1]) || null) : null;
 }
+
+// ---------- ยืนยันสมาชิกที่จอลูกค้า (session) ----------
+// POS ขอ session → จอลูกค้าโชว์ QR → ลูกค้าสแกนด้วย LINE กดยืนยัน → บิลถัดไปของเครื่องนั้นผูกกับลูกค้า + ส่งเข้าแชท
+export const SESSION_WAIT_MS = 3 * 60 * 1000;      // QR บนจอใช้ได้ 3 นาที (POS หมุนใหม่เอง) — รูปถ่าย QR เก่าใช้ไม่ได้
+export const SESSION_CONFIRMED_MS = 15 * 60 * 1000; // ยืนยันแล้วรอบิลได้ 15 นาที
+export const SESSION_BIND_MS = 24 * 60 * 60 * 1000; // บิลจาก outbox (เน็ตหลุด) มาช้าได้ถึง 24 ชม.
+
+export function newId(len = 10, rand = (n) => crypto.getRandomValues(new Uint8Array(n))) {
+  const b = rand(len); let s = '';
+  for (let i = 0; i < len; i++) s += ALPHABET[b[i] % ALPHABET.length]; // 256 หาร 32 ลงตัว ไม่เอียง
+  return s;
+}
+export const SESSION_ID_RE = new RegExp('^[' + ALPHABET + ']{10}$');
+
+// สถานะ session ณ ตอนนี้ (ตามเวลา)
+export function sessionState(row, now) {
+  if (!row) return 'missing';
+  if (row.status === 'cancelled') return 'cancelled';
+  if (row.used_at) return 'used';
+  if (row.confirmed_at) return now - row.confirmed_at <= SESSION_CONFIRMED_MS ? 'confirmed' : 'expired';
+  return now <= row.expires_at ? 'waiting' : 'expired';
+}
+
+// ลูกค้ากดยืนยัน → ผลลัพธ์
+export function decideConfirm(row, { userId, now }) {
+  const st = sessionState(row, now);
+  if (st === 'missing' || st === 'expired' || st === 'cancelled') return 'expired';
+  if (st === 'used') return row.line_user_id === userId ? 'used' : 'taken';
+  if (st === 'confirmed') return row.line_user_id === userId ? 'ok' : 'taken';
+  return 'ok';
+}
+
+// บิลมาถึงพร้อม sessionId → ผูกกับลูกค้าได้ไหม (ไม่ดูอายุ 15 นาที เพราะ POS ตัดสินตอนพิมพ์บิลแล้ว แต่ต้องไม่เกิน 24 ชม.)
+export function canBind(row, { branch, now }) {
+  return !!(row && row.confirmed_at && !row.used_at && row.status !== 'cancelled' && row.branch === branch && row.line_user_id && now - row.confirmed_at <= SESSION_BIND_MS);
+}
+
+// เดือนตามเวลาไทย สำหรับนับโควตา push: '2026-12'
+export function monthKey(ms) {
+  const d = new Date(ms + 7 * 60 * 60 * 1000);
+  return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0');
+}
+
+export function cleanNickname(s, fallback = '') {
+  const t = String(s == null ? '' : s).replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 30);
+  return t || String(fallback || '').slice(0, 30) || 'ลูกค้า';
+}
+
+// เบอร์มือถือไทย → '0812345678' หรือ null (รับ +66/66 นำหน้า, เว้นวรรค/ขีด/วงเล็บ, เลขไทย)
+export function normalizePhone(s) {
+  let t = String(s == null ? '' : s).replace(/[๐-๙]/g, (c) => String(c.charCodeAt(0) - 0x0E50)).replace(/[\s\-().]/g, '');
+  if (/^\+?66/.test(t)) t = '0' + t.replace(/^\+?66/, '');
+  return /^0[689]\d{8}$/.test(t) ? t : null;
+}
+// โชว์เบอร์แบบปิดบัง: 081-xxx-5678
+export function maskPhone(p) {
+  return typeof p === 'string' && p.length === 10 ? p.slice(0, 3) + '-xxx-' + p.slice(6) : null;
+}
+
+export const CONFIRM_MESSAGES = {
+  bad_phone: 'เบอร์โทรไม่ถูกต้อง ใส่เบอร์มือถือ 10 หลัก เช่น 0812345678',
+  phone_taken: 'เบอร์นี้ผูกกับ LINE อื่นอยู่แล้ว กรุณาแจ้งพนักงาน',
+  limited: 'ลองบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่',
+  expired: 'QR นี้หมดเวลาแล้ว กรุณาสแกน QR ใหม่บนจอที่เคาน์เตอร์',
+  taken: 'มีลูกค้าท่านอื่นยืนยันกับ QR นี้แล้ว กรุณาแจ้งพนักงาน',
+  used: 'บิลนี้ส่งเข้า LINE ของคุณแล้ว'
+};

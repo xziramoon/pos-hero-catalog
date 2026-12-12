@@ -7,7 +7,7 @@ const GREY = '#888888';
 const MAX_ROWS = 25; // Flex มีเพดานขนาด — บิลยาวมากแสดงบางส่วน + บอกให้ดูเต็มในหน้าใบเสร็จ
 
 const txt = (text, o = {}) => ({ type: 'text', text: String(text), size: 'sm', wrap: true, ...o });
-const row = (l, r, o = {}) => ({ type: 'box', layout: 'horizontal', contents: [txt(l, { flex: 5, color: o.lc || '#333333', weight: o.bold ? 'bold' : 'regular' }), txt(r, { flex: 3, align: 'end', weight: o.bold ? 'bold' : 'regular', color: o.rc || '#111111' })] });
+const row = (l, r, o = {}) => ({ type: 'box', layout: 'horizontal', contents: [txt(l, { flex: o.lf || 5, color: o.lc || '#333333', weight: o.bold ? 'bold' : 'regular' }), txt(r, { flex: o.rf || 3, align: 'end', weight: o.bold ? 'bold' : 'regular', color: o.rc || '#111111' })] });
 
 export function receiptFlex(v, { liffUrl } = {}) {
   const items = v.items || [];
@@ -39,9 +39,9 @@ export function receiptFlex(v, { liffUrl } = {}) {
     body: {
       type: 'box', layout: 'vertical', spacing: 'sm',
       contents: [
-        txt('ใบเสร็จรับเงิน (ไม่ใช่ใบกำกับภาษี)', { weight: 'bold', color: GOLD, size: 'xs' }),
-        row('เลขที่บิล', v.billNo, { lc: GREY }),
-        row('วันที่', thaiDateTime(v.issuedAt), { lc: GREY }),
+        txt('ใบเสร็จรับเงิน', { weight: 'bold', color: GOLD, size: 'xs' }),
+        row('เลขที่บิล', v.billNo, { lc: GREY, lf: 2, rf: 5 }),
+        row('วันที่', thaiDateTime(v.issuedAt), { lc: GREY, lf: 2, rf: 5 }),
         { type: 'separator', margin: 'md' },
         ...lines,
         { type: 'separator', margin: 'md' },

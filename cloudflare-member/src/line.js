@@ -63,3 +63,17 @@ export async function reply(env, replyToken, messages) {
     return res.ok;
   } catch (e) { console.warn('[member] reply error', e && e.message); return false; }
 }
+
+// Push API (นับโควตา) → { ok, status } — 400/403 มักเป็นลูกค้ายังไม่ได้เพิ่มเพื่อน/บล็อก OA
+export async function push(env, to, messages) {
+  if (!to || !env.LINE_CHANNEL_ACCESS_TOKEN) return { ok: false, status: 0 };
+  try {
+    const res = await fetch(apiBase(env) + '/v2/bot/message/push', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env.LINE_CHANNEL_ACCESS_TOKEN },
+      body: JSON.stringify({ to, messages: messages.slice(0, 5) })
+    });
+    if (!res.ok) console.warn('[member] push failed', res.status, (await res.text()).slice(0, 200));
+    return { ok: res.ok, status: res.status };
+  } catch (e) { console.warn('[member] push error', e && e.message); return { ok: false, status: 0 }; }
+}

@@ -79,11 +79,11 @@ await t('apiBase: override ได้เฉพาะ 127.0.0.1', () => {
   assert.strictEqual(apiBase({ LINE_API_BASE: 'http://127.0.0.1:8799' }), 'http://127.0.0.1:8799');
   assert.strictEqual(apiBase({ LINE_API_BASE: 'https://evil.example' }), 'https://api.line.me');
 });
-await t('Flex ใบเสร็จ: มีข้อความไม่ใช่ใบกำกับภาษี, บิลยาวถูกตัด', () => {
+await t('Flex ใบเสร็จ: มีหัวใบเสร็จ, บิลยาวถูกตัด', () => {
   const v = C.receiptView({ receipt_id: 'W-WR1-15-ABC234', branch: 'W', bill_no: 'WR1-15', issued_at: NOW, items_json: JSON.stringify(Array.from({ length: 40 }, (_, i) => ({ name: 'สินค้า ' + i, unit: 1, qty: 1, total: 1 }))), subtotal: 40, discount: 5, total: 35, payment: 'cash' });
   const f = receiptFlex(v, { liffUrl: 'https://liff.line.me/x/r?id=1' });
   const s = JSON.stringify(f);
-  assert.ok(s.includes('ใบเสร็จรับเงิน (ไม่ใช่ใบกำกับภาษี)'));
+  assert.ok(s.includes('ใบเสร็จรับเงิน'));
   assert.ok(s.includes('…และอีก 15 รายการ'));
   assert.ok(s.includes('-5.00'));
   assert.ok(s.length < 30000, 'flex size ' + s.length);
@@ -92,7 +92,62 @@ await t('Flex ใบเสร็จ: มีข้อความไม่ใช�
 await t('หน้า LIFF: ใส่ LIFF ID แบบกัน </script>', () => {
   const h = liffPage({ liffId: '</script><b>' });
   assert.ok(!h.includes('</script><b>'));
-  assert.ok(h.includes('ใบเสร็จรับเงิน (ไม่ใช่ใบกำกับภาษี)'));
+  assert.ok(h.includes('ใบเสร็จรับเงิน'));
+});
+
+await t('session: สถานะตามเวลา', () => {
+  const base = { status: 'open', created_at: NOW, expires_at: NOW + C.SESSION_WAIT_MS, confirmed_at: null, used_at: null };
+  assert.strictEqual(C.sessionState(null, NOW), 'missing');
+  assert.strictEqual(C.sessionState(base, NOW), 'waiting');
+  assert.strictEqual(C.sessionState(base, NOW + C.SESSION_WAIT_MS + 1), 'expired');
+  assert.strictEqual(C.sessionState({ ...base, confirmed_at: NOW }, NOW + C.SESSION_WAIT_MS + 1), 'confirmed'); // ยืนยันแล้วอยู่ได้นานกว่า
+  assert.strictEqual(C.sessionState({ ...base, confirmed_at: NOW }, NOW + C.SESSION_CONFIRMED_MS + 1), 'expired');
+  assert.strictEqual(C.sessionState({ ...base, used_at: NOW }, NOW), 'used');
+  assert.strictEqual(C.sessionState({ ...base, status: 'cancelled' }, NOW), 'cancelled');
+});
+await t('session: ยืนยัน / คนอื่นแย่ง / ผูกบิล', () => {
+  const base = { status: 'open', branch: 'W', created_at: NOW, expires_at: NOW + C.SESSION_WAIT_MS, confirmed_at: null, used_at: null, line_user_id: null };
+  const conf = { ...base, confirmed_at: NOW, line_user_id: 'UA' };
+  assert.strictEqual(C.decideConfirm(base, { userId: 'UA', now: NOW }), 'ok');
+  assert.strictEqual(C.decideConfirm(conf, { userId: 'UA', now: NOW }), 'ok');
+  assert.strictEqual(C.decideConfirm(conf, { userId: 'UB', now: NOW }), 'taken');
+  assert.strictEqual(C.decideConfirm({ ...conf, used_at: NOW }, { userId: 'UA', now: NOW }), 'used');
+  assert.strictEqual(C.decideConfirm({ ...conf, used_at: NOW }, { userId: 'UB', now: NOW }), 'taken');
+  assert.strictEqual(C.decideConfirm(base, { userId: 'UA', now: NOW + C.SESSION_WAIT_MS + 1 }), 'expired');
+  assert.strictEqual(C.canBind(conf, { branch: 'W', now: NOW + 60 * 60 * 1000 }), true); // outbox ส่งช้า 1 ชม. ยังผูกได้
+  assert.strictEqual(C.canBind(conf, { branch: 'K', now: NOW }), false);
+  assert.strictEqual(C.canBind(base, { branch: 'W', now: NOW }), false);
+  assert.strictEqual(C.canBind({ ...conf, used_at: NOW }, { branch: 'W', now: NOW }), false);
+  assert.strictEqual(C.canBind(conf, { branch: 'W', now: NOW + C.SESSION_BIND_MS + 1 }), false);
+});
+await t('newId / monthKey / cleanNickname', () => {
+  for (let i = 0; i < 100; i++) assert.ok(C.SESSION_ID_RE.test(C.newId()));
+  assert.strictEqual(C.monthKey(Date.UTC(2026, 11, 31, 16, 59)), '2026-12');
+  assert.strictEqual(C.monthKey(Date.UTC(2026, 11, 31, 17, 0)), '2027-01'); // เที่ยงคืนเวลาไทย
+  assert.strictEqual(C.cleanNickname('  สม   ชาย '), 'สม ชาย');
+  assert.strictEqual(C.cleanNickname('', 'LINE Name'), 'LINE Name');
+  assert.strictEqual(C.cleanNickname('', ''), 'ลูกค้า');
+  assert.strictEqual(C.cleanNickname('x'.repeat(50)).length, 30);
+});
+await t('validateReceipt: sessionId รับเฉพาะรูปแบบถูก', () => {
+  assert.strictEqual(C.validateReceipt(good({ sessionId: 'ABCDEFGH23' }), { keyBranch: 'W', now: NOW }).receipt.sessionId, 'ABCDEFGH23');
+  assert.strictEqual(C.validateReceipt(good({ sessionId: 'bad' }), { keyBranch: 'W', now: NOW }).receipt.sessionId, null);
+});
+
+
+await t('normalizePhone: รับรูปแบบที่คนพิมพ์จริง ปฏิเสธที่ผิด', () => {
+  for (const s of ['0812345678', '081-234-5678', '081 234 5678', '(081)2345678', '+66812345678', '66812345678', '๐๘๑๒๓๔๕๖๗๘']) assert.strictEqual(C.normalizePhone(s), '0812345678', s);
+  for (const s of ['', null, undefined, '12345', '0212345678', '081234567', '08123456789', 'abcdefghij', '+1 555 123 4567']) assert.strictEqual(C.normalizePhone(s), null, String(s));
+});
+await t('maskPhone: โชว์แค่ 3 ตัวหน้า 4 ตัวท้าย', () => {
+  assert.strictEqual(C.maskPhone('0812345678'), '081-xxx-5678');
+  assert.strictEqual(C.maskPhone(null), null);
+  assert.strictEqual(C.maskPhone('123'), null);
+});
+await t('LIFF: มีหน้าสมาชิก/ช่องเบอร์ และสคริปต์ในหน้า parse ได้', () => {
+  const h = liffPage({ liffId: 'x' });
+  assert.ok(h.includes('type="tel"') && h.includes('/member/api/register'));
+  new Function(h.split('<script>')[1].split('</script>')[0]); // ไม่ throw = syntax ถูก
 });
 
 console.log(`\nmember worker core: ${n} tests passed`);
