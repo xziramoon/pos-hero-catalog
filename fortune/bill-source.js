@@ -4,12 +4,24 @@
 const fs = require('fs');
 const path = require('path');
 
-function createBillSource({ dir, readBill, now = Date.now, settleMs = 1200, ttlMs = 15 * 60 * 1000, keepFilesMs = 30 * 60 * 1000 }) {
+// "14-09-2566 18:59" (พ.ศ./ค.ศ. ก็ได้) → มิลลิวินาที (เวลาท้องถิ่น) หรือ null
+function parseBillDate(s) {
+  const m = /^(\d{1,2})-(\d{1,2})-(\d{4})\s+(\d{1,2}):(\d{2})$/.exec(String(s || '').trim());
+  if (!m) return null;
+  let y = Number(m[3]); if (y > 2400) y -= 543;
+  const d = new Date(y, Number(m[2]) - 1, Number(m[1]), Number(m[4]), Number(m[5]));
+  return Number.isFinite(d.getTime()) ? d.getTime() : null;
+}
+
+// maxBillAgeMs > 0: บิลที่ "วันที่บนบิล" เก่ากว่านี้ (หรือล้ำอนาคตเกิน 2 ชม.) ไม่เข้าคิว — กันบิลเก่าที่ค้างใน spool
+// (หรือแคชเชียร์พิมพ์ซ้ำบิลเก่า) ไปแย่งผูกลูกค้า/ส่งเข้า LINE ; 0 = ปิด
+function createBillSource({ dir, readBill, now = Date.now, settleMs = 1200, ttlMs = 15 * 60 * 1000, keepFilesMs = 30 * 60 * 1000, maxBillAgeMs = 0 }) {
   const state = new Map(); // ชื่อไฟล์ → { sig, changedAt, bill, queued }
   let queue = [];          // [{ bill, at }]  ยังไม่ถูกใช้
   let reprints = [];       // [{ bill, at }]  บิลพิมพ์ซ้ำ (เลขเดิม) — take() ไม่คืนให้ (กันคูปองซ้ำ) แต่ระบบสมาชิกขอดูได้ด้วย takeReprints()
   const seenBillNos = [];  // กันบิลเดียวกันถูกใช้ซ้ำ (พิมพ์ซ้ำ)
   let last = null;         // บิลล่าสุดที่อ่านได้ (ให้หน้าตั้งค่าแสดง)
+  let stale = 0;           // จำนวนบิลเก่าที่ข้าม (ดูในหน้าตั้งค่า/log)
 
   function poll() {
     let names;
@@ -27,7 +39,9 @@ function createBillSource({ dir, readBill, now = Date.now, settleMs = 1200, ttlM
       }
       if (!s.queued && s.bill && t - s.changedAt >= settleMs) {
         s.queued = true;
-        if (!(s.bill.billNo && seenBillNos.includes(s.bill.billNo))) {
+        let tooOld = false;
+        if (maxBillAgeMs > 0) { const bt = parseBillDate(s.bill.date); tooOld = bt !== null && (t - bt > maxBillAgeMs || bt - t > 2 * 3600 * 1000); if (tooOld) stale++; }
+        if (tooOld) { /* บิลเก่า: ข้าม */ } else if (!(s.bill.billNo && seenBillNos.includes(s.bill.billNo))) {
           queue.push({ bill: s.bill, at: t });
           last = { ...s.bill, at: t };
         } else reprints.push({ bill: s.bill, at: t });
@@ -50,6 +64,7 @@ function createBillSource({ dir, readBill, now = Date.now, settleMs = 1200, ttlM
       return out;
     },
     pending() { return queue.length; },
+    staleSkipped() { return stale; },
     // บิลพิมพ์ซ้ำที่ยังไม่มีใครขอ (เก่าสุดก่อน) — ใช้ครั้งเดียว
     takeReprints(max = 3) { return reprints.splice(0, max).map((q) => q.bill); },
     last() { return last; },
@@ -57,4 +72,4 @@ function createBillSource({ dir, readBill, now = Date.now, settleMs = 1200, ttlM
   };
 }
 
-module.exports = { createBillSource };
+module.exports = { createBillSource, parseBillDate };

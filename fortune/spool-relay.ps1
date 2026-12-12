@@ -7,6 +7,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$Dest,
     [string]$SpoolDir = (Join-Path $env:SystemRoot 'System32\spool\PRINTERS'),
+    [int]$StaleSeconds = 120,      # งานค้างใน spool เก่ากว่านี้ตอนเห็นครั้งแรก = ของเก่า ไม่ใช่บิลใหม่ (ไม่คัดลอก)
     [int]$RunSeconds = 0,          # 0 = ทำงานตลอด (ใช้ค่ามากกว่า 0 เฉพาะตอนทดสอบ)
     [switch]$NoAdminCheck          # ทดสอบกับโฟลเดอร์จำลองเท่านั้น
 )
@@ -22,6 +23,7 @@ if (-not $mutex.WaitOne(0)) { exit 0 }   # มีตัวอื่นทำง�
 
 New-Item -ItemType Directory -Force -Path $Dest | Out-Null
 $MaxBytes = 20MB
+$stale = @{}
 $own = @{}
 $tracked = @{}   # base -> @{ Target; Last; Shd; ShdLast; Gone }
 $ownMarker = [Text.Encoding]::Unicode.GetBytes('POS Hero')
@@ -73,6 +75,14 @@ try {
             foreach ($spl in (Get-ChildItem -LiteralPath $SpoolDir -Filter '*.SPL' -File -ErrorAction Stop)) {
                 $base = $spl.BaseName
                 if ($own.ContainsKey($base)) { continue }
+                if ($stale.ContainsKey($base)) { $present[$base] = $true; continue }
+                if (-not $tracked.ContainsKey($base)) {
+                    # งานที่ค้างอยู่ใน spool ตั้งแต่ก่อนเราเริ่ม (สร้าง/แก้ไขล่าสุดนานกว่า StaleSeconds) = ของเก่า ไม่ใช่บิลที่เพิ่งพิมพ์ → ข้าม
+                    $nowT = Get-Date
+                    if (($nowT - $spl.CreationTime).TotalSeconds -gt $StaleSeconds -and ($nowT - $spl.LastWriteTime).TotalSeconds -gt $StaleSeconds) {
+                        $stale[$base] = $true; $present[$base] = $true; continue
+                    }
+                }
                 $present[$base] = $true
                 if (-not $tracked.ContainsKey($base)) {
                     $shd = Join-Path $SpoolDir ($base + '.SHD')
@@ -91,6 +101,7 @@ try {
         # งานที่หายไปจาก spool แล้ว (พิมพ์เสร็จ) เลิกติดตาม; สำเนาคงไว้ให้แอปอ่าน
         foreach ($k in @($tracked.Keys)) { if (-not $present.ContainsKey($k)) { $tracked.Remove($k) } }
         foreach ($k in @($own.Keys)) { if (-not $present.ContainsKey($k)) { $own.Remove($k) } }
+        foreach ($k in @($stale.Keys)) { if (-not $present.ContainsKey($k)) { $stale.Remove($k) } }
         Start-Sleep -Milliseconds 40
     }
 } finally { try { $mutex.ReleaseMutex() } catch { } }

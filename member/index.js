@@ -49,8 +49,8 @@ async function partForBills(bills, opts) {
   const out = { bufs: [], receipts: [] };
   if (!wantsBills() || !Array.isArray(bills) || !bills.length) return out;
   const now = Date.now();
-  let sess = null; // ลูกค้าที่ยืนยันที่จอ — ผูกกับบิลแรกที่มีเลขบิลเท่านั้น
-  try { sess = sessions && bills.some((b) => b && b.billNo) ? sessions.consume() : null; } catch (e) { sess = null; }
+  let sess = null; // ลูกค้าที่ยืนยันที่จอ — ผูกกับ "บิลใหม่" ใบแรกที่มีเลขบิลเท่านั้น (บิลพิมพ์ซ้ำไม่ผูก)
+  try { sess = sessions && bills.some((b) => b && b.billNo && !b.reprint) ? sessions.consume() : null; } catch (e) { sess = null; }
   for (const bill of bills.slice(0, MAX_QR_PER_BATCH)) {
     try {
       if (!bill || !bill.billNo) { log('bill without billNo → skip'); continue; }
@@ -58,9 +58,10 @@ async function partForBills(bills, opts) {
       receiptMap = r.map;
       writeJson(mapFile, receiptMap);
       const payload = core.billToPayload(bill, { receiptId: r.receiptId, branch: cfg.branch, posId: cfg.posId || null, issuedAt: now, resolveName });
-      if (sess) { payload.sessionId = sess.sessionId; log(`receipt ${r.receiptId} → member ${sess.nickname} (session ${sess.sessionId})`); }
-      if (!r.reused || sess) outbox.enqueue(payload);
-      sess = null;
+      const useSess = sess && !bill.reprint;
+      if (useSess) { payload.sessionId = sess.sessionId; log(`receipt ${r.receiptId} → member ${sess.nickname} (session ${sess.sessionId})`); }
+      if (!r.reused || useSess) outbox.enqueue(payload);
+      if (useSess) sess = null;
       const url = core.receiptUrl(r.receiptId, cfg);
       const info = { receiptId: r.receiptId, url, reused: r.reused, mismatch: payload.mismatch, total: payload.total, at: now };
       out.receipts.push(info);
@@ -72,6 +73,7 @@ async function partForBills(bills, opts) {
       }
     } catch (e) { log('bill skipped: ' + (e && e.message)); }
   }
+  if (sess) log(`session ${sess.sessionId} consumed but no bill could carry it`);
   if (out.receipts.length) { kick(); changed(); }
   return out;
 }

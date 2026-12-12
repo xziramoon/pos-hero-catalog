@@ -217,7 +217,8 @@ function catalogNameResolver() {
 async function memberQrPart(bills) {
   if (!memberWants()) return [];
   let re = []; try { re = billSrc && billSrc.takeReprints ? billSrc.takeReprints(3) : []; } catch (e) { re = []; }
-  bills = [...(bills || []), ...re];
+  // บิลพิมพ์ซ้ำ: ให้ได้ใบเสร็จเดิม แต่ห้ามไปผูกกับลูกค้าที่เพิ่งยืนยัน (กันส่งบิลเก่าเข้า LINE ผิดคน)
+  bills = [...(bills || []), ...re.map((b) => ({ ...b, reprint: true }))];
   if (!bills.length) return [];
   const r = await withTimeout(ctx.member.partForBills(bills, { resolveName: catalogNameResolver() }), 15000, 'member qr');
   log(`# member: ${r && r.receipts ? r.receipts.map((x) => x.receiptId + (x.mismatch ? ' (mismatch, no qr)' : '')).join(', ') : '-'} → ${r && r.bufs ? r.bufs.length : 0} qr`);
@@ -734,7 +735,7 @@ function init(context) {
       pending = coupon.createPending();
       basket = promo ? promo.createBasket() : null;
       if (billReader && createBillSource) {
-        billSrc = createBillSource({ dir: billDir(), readBill: (buf) => billReader.readBill(buf), settleMs: ctx.billSettleMs || 1200 });
+        billSrc = createBillSource({ dir: billDir(), readBill: (buf) => billReader.readBill(buf), settleMs: ctx.billSettleMs || 1200, maxBillAgeMs: 36 * 3600 * 1000 });
         billTimer = setInterval(() => { try { billSrc.poll(); } catch (e) { /* ignore */ } }, 300);
       }
       couponStore = coupon.createCouponStore({ file: path.join(dir, 'fortune-coupons.json') });
