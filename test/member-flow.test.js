@@ -117,7 +117,7 @@ const run = async (name, fn) => { await fn(); n++; console.log('PASS ' + name); 
     assert.strictEqual(countCuts(b), 1); assert.ok(endsWithCut(b));
     assert.strictEqual(renders.length, 1);
     assert.ok(/^https:\/\/liff\.line\.me\/1234567890-TestLiff\/r\?id=W-WR251210-15-[A-Z2-9]{6}$/.test(renders[0].url), renders[0].url);
-    assert.ok(renders[0].lines.includes('ใบเสร็จรับเงิน (ไม่ใช่ใบกำกับภาษี)'));
+    assert.ok(renders[0].lines.includes('ใบเสร็จรับเงิน'));
     const map = readJson(path.join(dir, 'member-receipts.json'));
     assert.strictEqual(Object.keys(map)[0], 'W:WR251210-15');
     await sleep(150); // drain ส่งขึ้น Worker

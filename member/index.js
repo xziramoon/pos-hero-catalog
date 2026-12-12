@@ -66,7 +66,7 @@ async function partForBills(bills) {
       lastReceipt = info;
       log(`receipt ${r.receiptId}${r.reused ? ' (reprint)' : ''} total ${payload.total}${payload.mismatch ? ' MISMATCH' : ''}`);
       if (cfg.printQr && url && !payload.mismatch && ctx.renderQr) {
-        const lines = ['ได้ใบเสร็จในมือถือ ดูย้อนหลังได้', 'ใบเสร็จรับเงิน (ไม่ใช่ใบกำกับภาษี)'];
+        const lines = ['ได้ใบเสร็จในมือถือ ดูย้อนหลังได้', 'ใบเสร็จรับเงิน'];
         try { out.bufs.push(await ctx.renderQr({ url, title: 'สแกนรับใบเสร็จใน LINE', lines })); } catch (e) { log('render qr failed: ' + (e && e.message)); }
       }
     } catch (e) { log('bill skipped: ' + (e && e.message)); }
