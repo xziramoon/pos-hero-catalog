@@ -734,7 +734,7 @@ function init(context) {
       pending = coupon.createPending();
       basket = promo ? promo.createBasket() : null;
       if (billReader && createBillSource) {
-        billSrc = createBillSource({ dir: billDir(), readBill: (buf) => billReader.readBill(buf), settleMs: ctx.billSettleMs || 1200 });
+        billSrc = createBillSource({ dir: billDir(), readBill: (buf) => billReader.readBill(buf), settleMs: ctx.billSettleMs || 1200, maxBillAgeMs: 36 * 3600 * 1000 });
         billTimer = setInterval(() => { try { billSrc.poll(); } catch (e) { /* ignore */ } }, 300);
       }
       couponStore = coupon.createCouponStore({ file: path.join(dir, 'fortune-coupons.json') });

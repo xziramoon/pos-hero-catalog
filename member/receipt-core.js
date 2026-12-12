@@ -70,6 +70,7 @@ const THAI_MARKS = '\u0e31\u0e34-\u0e3a\u0e47-\u0e4e';
 function cleanThaiName(s) {
   let t = String(s == null ? '' : s).normalize('NFC');
   t = t.replace(/[\u0000-\u001f\u007f\ufffd]/g, '');
+  t = t.replace(/\u0e4d([\u0e48-\u0e4b])\u0e32/g, '$1\u0e33');   // ํ + วรรณยุกต์ + า → วรรณยุกต์ + ำ (น้ำ)
   t = t.replace(/\u0e4d\u0e32/g, '\u0e33');                       // ํ + า → ำ
   t = t.replace(new RegExp('\\s+([' + THAI_MARKS + '])', 'g'), '$1'); // "ย ์" → "ย์"
   t = t.replace(new RegExp('([' + THAI_MARKS + '])\\1+', 'g'), '$1');  // เครื่องหมายซ้ำ
