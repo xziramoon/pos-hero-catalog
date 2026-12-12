@@ -1,0 +1,17 @@
+# Worker ระบบสมาชิก — แยกจาก pos-hero-inbox (ระบบรับเงิน) ห้ามรวมกัน
+name = "pos-hero-member"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+
+[[durable_objects.bindings]]
+name = "MEMBER"
+class_name = "Member"
+
+# Durable Object แบบ SQLite ใช้ได้ในแผนฟรีของ Cloudflare
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Member"]
+
+# ค่าลับทั้งหมดตั้งด้วย `npx wrangler secret put <ชื่อ>` (ดู docs/line-member-setup.md) ห้ามเขียนลงไฟล์นี้:
+#   LINE_CHANNEL_SECRET, LINE_CHANNEL_ACCESS_TOKEN, LINE_LOGIN_CHANNEL_ID, LIFF_ID, SHOP_KEY_W, SHOP_KEY_K
+# ทดสอบในเครื่อง: ใส่ค่าทดสอบใน .dev.vars (ถูก .gitignore)
