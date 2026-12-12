@@ -45,6 +45,22 @@ t('checkTotals: ข้อมูลไม่พอ = mismatch', () => {
   assert.strictEqual(C.checkTotals(bill({ items: [{ name: 'x', total: NaN }] })).mismatch, true);
   assert.strictEqual(C.checkTotals(null).mismatch, true);
 });
+t('cleanThaiName: ล้างตัวขยะ/สระอำแตก/เว้นวรรคก่อนวรรณยุกต์ แต่ไม่เดาวรรณยุกต์ที่หาย', () => {
+  assert.strictEqual(C.cleanThaiName('เกสร นํ\ufffdามันปาล์มถุง 1ลิตร'), 'เกสร นำมันปาล์มถุง 1ลิตร');
+  assert.ok(!C.cleanThaiName('ผึ\ufffdง').includes('\ufffd'));
+  assert.strictEqual(C.cleanThaiName('โอเลย ์ไวท'), 'โอเลย์ไวท');
+  assert.strictEqual(C.cleanThaiName('  ซอส   ภูเขาทอง  '), 'ซอส ภูเขาทอง');
+  assert.strictEqual(C.cleanThaiName(null), '');
+  assert.strictEqual(C.cleanThaiName('A\u0000B'), 'AB');
+});
+t('billToPayload: ชื่อสินค้าถูกล้าง และใช้ชื่อจากแคตตาล็อกเมื่อมี resolveName', () => {
+  const b = bill({ items: [{ name: 'สบู่ นํ\ufffdาผึ\ufffdง', unit: 10, qty: 1, total: 10 }], total: 10 });
+  const o = { receiptId: 'W-WR251210-15-ABC234', branch: 'W', issuedAt: 1 };
+  assert.strictEqual(C.billToPayload(b, o).items[0].name, 'สบู่ นำผึง');
+  assert.strictEqual(C.billToPayload(b, { ...o, resolveName: () => 'สบู่น้ำผึ้ง' }).items[0].name, 'สบู่น้ำผึ้ง');
+  assert.strictEqual(C.billToPayload(b, { ...o, resolveName: () => null }).items[0].name, 'สบู่ นำผึง');
+  assert.strictEqual(C.billToPayload(b, { ...o, resolveName: () => { throw new Error('x'); } }).items[0].name, 'สบู่ นำผึง');
+});
 t('billToPayload', () => {
   const p = C.billToPayload(bill({ payment: 'weird', rawLines: ['a', 'b'] }), { receiptId: 'W-WR251210-15-ABC234', branch: 'W', issuedAt: 1000 });
   assert.strictEqual(p.payment, 'other');

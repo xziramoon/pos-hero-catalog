@@ -64,9 +64,26 @@ function checkTotals(bill) {
 // ---------- บิล → payload ที่ส่งขึ้น Worker ----------
 function normPayment(p) { return PAYMENTS.includes(p) ? p : (p ? 'other' : null); }
 
-function billToPayload(bill, { receiptId, branch, posId = null, issuedAt }) {
+// ชื่อสินค้าจาก Sea & Hill มักเพี้ยน (สระอำแตกเป็น ํ+า, ตัวขยะ U+FFFD แทนวรรณยุกต์ที่ฟอนต์ไม่มี,
+// เว้นวรรคก่อนสระ/วรรณยุกต์) — ล้างเท่าที่ล้างได้โดยไม่เดา: ถ้ามีชื่อตรงในแคตตาล็อก จะใช้ชื่อนั้นแทน (resolveName)
+const THAI_MARKS = '\u0e31\u0e34-\u0e3a\u0e47-\u0e4e';
+function cleanThaiName(s) {
+  let t = String(s == null ? '' : s).normalize('NFC');
+  t = t.replace(/[\u0000-\u001f\u007f\ufffd]/g, '');
+  t = t.replace(/\u0e4d\u0e32/g, '\u0e33');                       // ํ + า → ำ
+  t = t.replace(new RegExp('\\s+([' + THAI_MARKS + '])', 'g'), '$1'); // "ย ์" → "ย์"
+  t = t.replace(new RegExp('([' + THAI_MARKS + '])\\1+', 'g'), '$1');  // เครื่องหมายซ้ำ
+  return t.replace(/\s{2,}/g, ' ').trim();
+}
+
+function billToPayload(bill, { receiptId, branch, posId = null, issuedAt, resolveName = null }) {
   const chk = checkTotals(bill);
-  const items = (bill.items || []).map((it) => ({ name: String(it.name || '').slice(0, 120), unit: it.unit, qty: it.qty, total: it.total }));
+  const nameOf = (raw) => {
+    let r = null;
+    if (typeof resolveName === 'function') { try { r = resolveName(raw); } catch (e) { r = null; } }
+    return String(r || cleanThaiName(raw)).slice(0, 120);
+  };
+  const items = (bill.items || []).map((it) => ({ name: nameOf(it.name), unit: it.unit, qty: it.qty, total: it.total }));
   return {
     receiptId,
     branch,
@@ -146,6 +163,6 @@ module.exports = {
   normalizePhone,
   ALPHABET, TOKEN_LEN, BRANCHES, PAYMENTS, DEFAULT_POINT_RULES,
   makeToken, makeReceiptId, parseReceiptId, isBranch,
-  checkTotals, billToPayload, normalizePointRules, calcPoints,
+  checkTotals, cleanThaiName, billToPayload, normalizePointRules, calcPoints,
   receiptUrl, receiptForBill
 };
