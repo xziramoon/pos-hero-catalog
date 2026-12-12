@@ -39,7 +39,7 @@ export function receiptFlex(v, { liffUrl } = {}) {
     body: {
       type: 'box', layout: 'vertical', spacing: 'sm',
       contents: [
-        txt('ใบเสร็จรับเงิน (ไม่ใช่ใบกำกับภาษี)', { weight: 'bold', color: GOLD, size: 'xs' }),
+        txt('ใบเสร็จรับเงิน', { weight: 'bold', color: GOLD, size: 'xs' }),
         row('เลขที่บิล', v.billNo, { lc: GREY, lf: 2, rf: 5 }),
         row('วันที่', thaiDateTime(v.issuedAt), { lc: GREY, lf: 2, rf: 5 }),
         { type: 'separator', margin: 'md' },

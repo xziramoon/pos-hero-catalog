@@ -79,11 +79,11 @@ await t('apiBase: override ได้เฉพาะ 127.0.0.1', () => {
   assert.strictEqual(apiBase({ LINE_API_BASE: 'http://127.0.0.1:8799' }), 'http://127.0.0.1:8799');
   assert.strictEqual(apiBase({ LINE_API_BASE: 'https://evil.example' }), 'https://api.line.me');
 });
-await t('Flex ใบเสร็จ: มีข้อความไม่ใช่ใบกำกับภาษี, บิลยาวถูกตัด', () => {
+await t('Flex ใบเสร็จ: มีหัวใบเสร็จ, บิลยาวถูกตัด', () => {
   const v = C.receiptView({ receipt_id: 'W-WR1-15-ABC234', branch: 'W', bill_no: 'WR1-15', issued_at: NOW, items_json: JSON.stringify(Array.from({ length: 40 }, (_, i) => ({ name: 'สินค้า ' + i, unit: 1, qty: 1, total: 1 }))), subtotal: 40, discount: 5, total: 35, payment: 'cash' });
   const f = receiptFlex(v, { liffUrl: 'https://liff.line.me/x/r?id=1' });
   const s = JSON.stringify(f);
-  assert.ok(s.includes('ใบเสร็จรับเงิน (ไม่ใช่ใบกำกับภาษี)'));
+  assert.ok(s.includes('ใบเสร็จรับเงิน'));
   assert.ok(s.includes('…และอีก 15 รายการ'));
   assert.ok(s.includes('-5.00'));
   assert.ok(s.length < 30000, 'flex size ' + s.length);
@@ -92,7 +92,7 @@ await t('Flex ใบเสร็จ: มีข้อความไม่ใช�
 await t('หน้า LIFF: ใส่ LIFF ID แบบกัน </script>', () => {
   const h = liffPage({ liffId: '</script><b>' });
   assert.ok(!h.includes('</script><b>'));
-  assert.ok(h.includes('ใบเสร็จรับเงิน (ไม่ใช่ใบกำกับภาษี)'));
+  assert.ok(h.includes('ใบเสร็จรับเงิน'));
 });
 
 await t('session: สถานะตามเวลา', () => {

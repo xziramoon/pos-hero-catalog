@@ -54,7 +54,7 @@ export function liffPage({ liffId }) {
 <body>
 <header><h1>อึ้งลักเส็ง</h1><div class="cn">黄六盛</div></header>
 <main><div class="card" id="app"><div class="msg">กำลังโหลด…</div></div>
-<div class="foot" id="foot">ใบเสร็จรับเงิน (ไม่ใช่ใบกำกับภาษี)</div></main>
+<div class="foot" id="foot">ใบเสร็จรับเงิน</div></main>
 <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 <script>
 (function () {
