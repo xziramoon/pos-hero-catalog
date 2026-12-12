@@ -254,6 +254,20 @@ const run = async (name, fn) => { await fn(); n++; console.log('PASS ' + name); 
     assert.ok(second && !second.body.sessionId, JSON.stringify(second && second.body));
   });
 
+  await run('บิลพิมพ์ซ้ำห้ามผูกกับลูกค้าที่เพิ่งยืนยัน — บิลใหม่ใบถัดไปได้ไป', async () => {
+    const dir = setup({ memberCfg: MEMBER_DISPLAY });
+    await putBill(dir, 'WR251210-95', 150, ITEMS); await batch(['document']); await sleep(200); // บิลเดิมออกไปแล้ว
+    member.onCart({ type: 'cart', items: [{ id: 'a' }], total: 150 }); await sleep(30);
+    sessionConfirmed = true; await sleep(2700);
+    fetchCalls.length = 0;
+    await putBill(dir, 'WR251210-95', 150, ITEMS); await batch(['document']); await sleep(200); // พิมพ์ซ้ำ (เลขเดิม)
+    const rep = fetchCalls.filter((c) => c.url.endsWith('/member/api/receipts') && c.body.billNo === 'WR251210-95');
+    assert.ok(rep.every((c) => !c.body.sessionId), 'บิลพิมพ์ซ้ำต้องไม่แนบ session: ' + JSON.stringify(rep.map((c) => c.body.sessionId)));
+    await putBill(dir, 'WR251210-96', 150, ITEMS); await batch(['document']); await sleep(200);
+    const fresh = fetchCalls.find((c) => c.url.endsWith('/member/api/receipts') && c.body.billNo === 'WR251210-96');
+    assert.ok(fresh && fresh.body.sessionId === 'SESSAAAA22', 'บิลใหม่ต้องได้ session: ' + JSON.stringify(fresh && fresh.body.sessionId));
+  });
+
   await run('พิมพ์เบอร์สมาชิกที่เคาน์เตอร์ → จอขึ้น "ส่งเข้า LINE" (ไม่มีชื่อ) → บิลแนบ session จากเบอร์', async () => {
     const dir = setup({ memberCfg: MEMBER_DISPLAY });
     member.onCart({ type: 'cart', items: [{ id: 'a' }], total: 150 }); await sleep(30);
