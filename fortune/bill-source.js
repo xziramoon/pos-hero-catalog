@@ -15,13 +15,14 @@ function parseBillDate(s) {
 
 // maxBillAgeMs > 0: บิลที่ "วันที่บนบิล" เก่ากว่านี้ (หรือล้ำอนาคตเกิน 2 ชม.) ไม่เข้าคิว — กันบิลเก่าที่ค้างใน spool
 // (หรือแคชเชียร์พิมพ์ซ้ำบิลเก่า) ไปแย่งผูกลูกค้า/ส่งเข้า LINE ; 0 = ปิด
-function createBillSource({ dir, readBill, now = Date.now, settleMs = 1200, ttlMs = 15 * 60 * 1000, keepFilesMs = 30 * 60 * 1000, maxBillAgeMs = 0 }) {
+function createBillSource({ dir, readBill, now = Date.now, settleMs = 1200, ttlMs = 15 * 60 * 1000, keepFilesMs = 30 * 60 * 1000, maxBillAgeMs = 0, readImage = null, onImage = null }) {
   const state = new Map(); // ชื่อไฟล์ → { sig, changedAt, bill, queued }
   let queue = [];          // [{ bill, at }]  ยังไม่ถูกใช้
   let reprints = [];       // [{ bill, at }]  บิลพิมพ์ซ้ำ (เลขเดิม) — take() ไม่คืนให้ (กันคูปองซ้ำ) แต่ระบบสมาชิกขอดูได้ด้วย takeReprints()
   const seenBillNos = [];  // กันบิลเดียวกันถูกใช้ซ้ำ (พิมพ์ซ้ำ)
   let last = null;         // บิลล่าสุดที่อ่านได้ (ให้หน้าตั้งค่าแสดง)
   let stale = 0;           // จำนวนบิลเก่าที่ข้าม (ดูในหน้าตั้งค่า/log)
+  const seenImages = [];   // hash ของใบเสร็จภาพที่ส่งให้ onImage ไปแล้ว (POS พิมพ์บิลเดียวกันสองงาน = ครั้งเดียว)
 
   function poll() {
     let names;
@@ -35,7 +36,13 @@ function createBillSource({ dir, readBill, now = Date.now, settleMs = 1200, ttlM
       if (!s) { s = { sig: '', changedAt: t, bill: null, queued: false }; state.set(n, s); }
       if (s.sig !== sig) {
         s.sig = sig; s.changedAt = t; s.queued = false;
-        if (st.size > 200) { try { s.bill = readBill(fs.readFileSync(full)); } catch (e) { s.bill = null; } } else s.bill = null;
+        s.bill = null; s.image = null;
+        if (st.size > 200) {
+          let buf = null; try { buf = fs.readFileSync(full); } catch (e) { buf = null; }
+          if (buf) { try { s.bill = readBill(buf); } catch (e) { s.bill = null; } }
+          // อ่านเป็นตัวหนังสือไม่ได้ = อาจเป็นใบเสร็จภาพ — แยกช่องทาง ไม่เข้าคิวบิล (คูปอง/เซียมซีไม่เห็น)
+          if (buf && !s.bill && readImage) { try { s.image = readImage(buf); } catch (e) { s.image = null; } }
+        }
       }
       if (!s.queued && s.bill && t - s.changedAt >= settleMs) {
         s.queued = true;
@@ -45,6 +52,13 @@ function createBillSource({ dir, readBill, now = Date.now, settleMs = 1200, ttlM
           queue.push({ bill: s.bill, at: t });
           last = { ...s.bill, at: t };
         } else reprints.push({ bill: s.bill, at: t });
+      }
+      if (!s.queued && s.image && t - s.changedAt >= settleMs) {
+        s.queued = true;
+        if (!seenImages.includes(s.image.hash)) {
+          seenImages.push(s.image.hash); if (seenImages.length > 200) seenImages.shift();
+          try { if (onImage) onImage({ ...s.image, capturedAt: st.mtimeMs }); } catch (e) { /* ผู้รับพัง = ข้าม */ }
+        }
       }
       if (st.mtimeMs && t - st.mtimeMs > keepFilesMs) { try { fs.unlinkSync(full); state.delete(n); } catch (e) { /* ignore */ } }
     }
