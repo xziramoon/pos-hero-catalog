@@ -108,7 +108,11 @@ function unpackedPath(...parts) {
 }
 
 let printerCache = '';
+// ติดตั้งตัวส่งต่อแล้ว: งานของ POS ออกที่คิวเครื่องพิมพ์จริง ต้องเฝ้า/ตัดกระดาษที่คิวนั้น
+function relayInfo() { try { return ctx && ctx.member && ctx.member.relayInfo ? ctx.member.relayInfo() : null; } catch (e) { return null; } }
 async function resolvePrinter() {
+  const via = relayInfo();
+  if (via && via.realPrinter) return via.realPrinter;
   if (settings.printerName) return settings.printerName;
   if (watcherPrinter) return watcherPrinter; // ใช้เครื่องเดียวกับที่ตัวเฝ้าคิวเฝ้าอยู่ ไม่ต้องถามระบบทุกครั้ง
   const mw = ctx.getMainWindow();
@@ -200,6 +204,14 @@ function couponWantsBills() { return !!(coupon && couponStore && settings.coupon
 function readMemberImage(buf) { return memberWants() && receiptImage ? receiptImage.readReceiptImage(buf) : null; }
 function onMemberImage(img) { Promise.resolve().then(() => ctx.member.onReceiptImage(img)).catch((e) => log(`# member image skipped: ${e && e.message}`)); }
 function billHelperOk() { return !!billSrc && billSrc.heartbeatAgeMs() < 5000; }
+// ติดตั้ง/ถอดตัวส่งต่อขณะเปิดอยู่ → ย้ายตัวเฝ้าคิวไปเครื่องพิมพ์ที่ถูกตัว
+let relayPrinterSeen = '';
+function followRelayPrinter() {
+  const via = relayInfo(), name = (via && via.realPrinter) || '';
+  if (name === relayPrinterSeen) return;
+  relayPrinterSeen = name; watcherPrinter = '';
+  if (settings.mode !== 'off') startWatcher().catch(() => {});
+}
 
 // บิลจาก bill-source (รอไฟล์ที่ยังเขียนไม่เสร็จสั้น ๆ) — ดึงเมื่อคูปองหรือสมาชิกต้องใช้เท่านั้น
 async function takeBills(count) {
@@ -742,9 +754,9 @@ function init(context) {
       pending = coupon.createPending();
       basket = promo ? promo.createBasket() : null;
       if (billReader && createBillSource) {
-        billSrc = createBillSource({ dir: billDir(), readBill: (buf) => billReader.readBill(buf), settleMs: ctx.billSettleMs || 1200, maxBillAgeMs: 36 * 3600 * 1000,
+        billSrc = createBillSource({ dir: () => { const via = relayInfo(); return via ? via.copiesDir : billDir(); }, heartbeatFile: () => { const via = relayInfo(); return via ? via.heartbeatFile : null; }, readBill: (buf) => billReader.readBill(buf), settleMs: ctx.billSettleMs || 1200, maxBillAgeMs: 36 * 3600 * 1000,
           readImage: readMemberImage, onImage: onMemberImage });
-        billTimer = setInterval(() => { try { billSrc.poll(); } catch (e) { /* ignore */ } }, 300);
+        billTimer = setInterval(() => { try { billSrc.poll(); followRelayPrinter(); } catch (e) { /* ignore */ } }, 300);
       }
       couponStore = coupon.createCouponStore({ file: path.join(dir, 'fortune-coupons.json') });
       registerCouponIpc();
@@ -770,6 +782,7 @@ function init(context) {
   themeTimer = setInterval(() => {
     if (settings.mode === 'on' && !rendering && (!cache || JSON.stringify(logic.renderOptions(settings)) !== cacheKey)) rebuildCache().catch(() => {});
   }, 10 * 60 * 1000);
+  relayPrinterSeen = ((relayInfo() || {}).realPrinter) || '';
   if (settings.mode !== 'off') startWatcher().catch(() => {});
 }
 
