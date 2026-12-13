@@ -13,6 +13,8 @@ let coupon = null; // คูปองพังต้องไม่ทำให�
 try { coupon = require('./coupon-core'); } catch (e) { console.warn('[fortune] coupon-core load failed:', e && e.message); }
 let billReader = null; // ตัวอ่านบิลจากไฟล์ spool — โหลดไม่ได้ = ใช้ยอด/สินค้าที่แคชเชียร์กรอกเอง
 try { billReader = require('./bill-reader'); } catch (e) { console.warn('[fortune] bill-reader load failed:', e && e.message); }
+let receiptImage = null;
+try { receiptImage = require('../member/receipt-image'); } catch (e) { console.warn('[fortune] receipt-image load failed:', e && e.message); }
 let createBillSource = null;
 try { createBillSource = require('./bill-source').createBillSource; } catch (e) { console.warn('[fortune] bill-source load failed:', e && e.message); }
 let promo = null; // กฎคูปองรายสินค้า — โหลดไม่ได้ = ไม่มีคูปองรายสินค้า
@@ -193,6 +195,11 @@ async function handleBatch(evts) {
 // ---------- ระบบสมาชิก LINE (ctx.member จาก main.js) — พังต้องไม่กระทบเซียมซี/การตัดกระดาษ ----------
 function memberWants() { try { return !!(ctx && ctx.member && ctx.member.wantsBills()); } catch (e) { return false; } }
 function couponWantsBills() { return !!(coupon && couponStore && settings.couponEnabled && billSrc && settings.billReadEnabled); }
+
+// ใบเสร็จแบบภาพ → ระบบสมาชิกโดยตรง (ไม่ผ่าน handleBatch: ไม่เกี่ยวกับโหมดเซียมซี/การตัดกระดาษ) ; สมาชิกปิด = ไม่ถอดภาพเลย
+function readMemberImage(buf) { return memberWants() && receiptImage ? receiptImage.readReceiptImage(buf) : null; }
+function onMemberImage(img) { Promise.resolve().then(() => ctx.member.onReceiptImage(img)).catch((e) => log(`# member image skipped: ${e && e.message}`)); }
+function billHelperOk() { return !!billSrc && billSrc.heartbeatAgeMs() < 5000; }
 
 // บิลจาก bill-source (รอไฟล์ที่ยังเขียนไม่เสร็จสั้น ๆ) — ดึงเมื่อคูปองหรือสมาชิกต้องใช้เท่านั้น
 async function takeBills(count) {
@@ -735,7 +742,8 @@ function init(context) {
       pending = coupon.createPending();
       basket = promo ? promo.createBasket() : null;
       if (billReader && createBillSource) {
-        billSrc = createBillSource({ dir: billDir(), readBill: (buf) => billReader.readBill(buf), settleMs: ctx.billSettleMs || 1200, maxBillAgeMs: 36 * 3600 * 1000 });
+        billSrc = createBillSource({ dir: billDir(), readBill: (buf) => billReader.readBill(buf), settleMs: ctx.billSettleMs || 1200, maxBillAgeMs: 36 * 3600 * 1000,
+          readImage: readMemberImage, onImage: onMemberImage });
         billTimer = setInterval(() => { try { billSrc.poll(); } catch (e) { /* ignore */ } }, 300);
       }
       couponStore = coupon.createCouponStore({ file: path.join(dir, 'fortune-coupons.json') });
@@ -767,4 +775,4 @@ function init(context) {
 
 function shutdown() { if (themeTimer) clearInterval(themeTimer); if (captureTimer) clearInterval(captureTimer); if (billTimer) clearInterval(billTimer); stopWatcher(true); slipRenderer.closeAll(); }
 
-module.exports = { init, shutdown, trayItems, openSettings, openAmount, _handleBatch: handleBatch, _getPending: () => pending, _getBillSrc: () => billSrc, _getBasket: () => basket, _basketScan: (t) => basketScan(t), _basketScan: (t) => basketScan(t), _getStore: () => couponStore }; // _ = สำหรับ test เท่านั้น
+module.exports = { init, shutdown, trayItems, openSettings, openAmount, billHelperOk, _handleBatch: handleBatch, _getPending: () => pending, _getBillSrc: () => billSrc, _getBasket: () => basket, _basketScan: (t) => basketScan(t), _basketScan: (t) => basketScan(t), _getStore: () => couponStore }; // _ = สำหรับ test เท่านั้น

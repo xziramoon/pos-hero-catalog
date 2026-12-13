@@ -15,6 +15,7 @@
 //   GET/POST /member/admin/push  X-Admin-Key  ดู/ตั้งเพดานส่งเข้าแชทต่อเดือน
 //   POST /line/webhook          LINE (ตรวจ X-Line-Signature)
 //   GET  /member/liff/*         หน้า LIFF
+//   GET  /member/img/<key>.png  รูปใบเสร็จ (คีย์สุ่ม 24 ตัว — LINE ต้องดึงได้โดยไม่ login)
 //
 // Secrets (wrangler secret put … ห้ามอยู่ใน repo):
 //   LINE_CHANNEL_SECRET, LINE_CHANNEL_ACCESS_TOKEN, LINE_LOGIN_CHANNEL_ID, LIFF_ID, SHOP_KEY_W, SHOP_KEY_K, ADMIN_KEY
@@ -22,12 +23,13 @@
 import { Member } from './member-do.js';
 import { validateReceipt, parseReceiptId, parseChatCommand, CLAIM_MESSAGES, CONFIRM_MESSAGES, BRANCHES, SESSION_ID_RE } from './core.js';
 import { verifySignature, verifyIdToken, reply, push } from './line.js';
-import { receiptFlex } from './flex.js';
+import { receiptMessage } from './flex.js';
 import { liffPage } from './liff-page.js';
 
 export { Member };
 
 const MAX_BODY = 256 * 1024;
+const MAX_RECEIPT_BODY = 1024 * 1024; // บิลรูปแนบ PNG (base64) มาด้วย
 const json = (data, status = 200, extra) => new Response(JSON.stringify(data), {
   status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...extra }
 });
@@ -40,11 +42,11 @@ async function rpc(env, op, args) {
   return res.json();
 }
 
-async function readBody(request) {
+async function readBody(request, max = MAX_BODY) {
   const len = Number(request.headers.get('Content-Length') || 0);
-  if (len > MAX_BODY) return { tooBig: true };
+  if (len > max) return { tooBig: true };
   const text = await request.text();
-  if (text.length > MAX_BODY) return { tooBig: true };
+  if (text.length > max) return { tooBig: true };
   return { text };
 }
 
@@ -75,7 +77,7 @@ function liffUrlFor(env, receiptId) {
 async function postReceipt(request, env) {
   const keyBranch = branchForKey(env, request.headers.get('X-Shop-Key') || '');
   if (!keyBranch) return err(401, 'bad_shop_key', 'Shop Key ไม่ถูกต้อง');
-  const body = await readBody(request);
+  const body = await readBody(request, MAX_RECEIPT_BODY);
   if (body.tooBig) return err(413, 'too_big', 'บิลใหญ่เกิน');
   let p; try { p = JSON.parse(body.text); } catch (e) { return err(400, 'bad_json', 'ข้อมูลไม่ใช่ JSON'); }
   const v = validateReceipt(p, { keyBranch, now: Date.now() });
@@ -86,7 +88,7 @@ async function postReceipt(request, env) {
   if (out.member && out.member.bound) {
     let pushed = false, pushStatus = null;
     if (out.member.push && out.member.receipt) {
-      const r = await push(env, out.member.userId, [receiptFlex(out.member.receipt, { liffUrl: liffUrlFor(env, out.member.receipt.receiptId) })]);
+      const r = await push(env, out.member.userId, [receiptMessage(out.member.receipt, { origin: new URL(request.url).origin, liffUrl: liffUrlFor(env, out.member.receipt.receiptId) })]);
       pushed = r.ok; pushStatus = r.status;
       if (!r.ok) await rpc(env, 'releasePush', {}).catch(() => {});
     }
@@ -185,8 +187,16 @@ async function postClaim(request, env) {
   return json({ ...out, message: CLAIM_MESSAGES[out.status] || null });
 }
 
+// ---- รูปใบเสร็จ ----
+async function getImage(env, key) {
+  const out = await rpc(env, 'image', { key });
+  if (!out.png) return err(404, 'not_found', 'ไม่พบรูปใบเสร็จ');
+  const bytes = Uint8Array.from(atob(out.png), (c) => c.charCodeAt(0));
+  return new Response(bytes, { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff' } });
+}
+
 // ---- LINE webhook ----
-async function handleEvent(env, ev) {
+async function handleEvent(env, ev, origin) {
   if (ev.type === 'follow') {
     return reply(env, ev.replyToken, [{ type: 'text', text: 'ขอบคุณที่เพิ่มเพื่อน อึ้งลักเส็ง 黄六盛 🙏\nตอนจ่ายเงินที่ร้าน สแกน QR บนจอลูกค้า หรือบอกเบอร์โทรกับพนักงาน ใบเสร็จจะเข้าแชทนี้เลย' }]);
   }
@@ -196,7 +206,7 @@ async function handleEvent(env, ev) {
   const id = parseChatCommand(ev.message.text);
   if (!id) return null; // ข้อความอื่น: ไม่ตอบ ให้แอดมินตอบเองใน LINE OA Manager
   const out = await rpc(env, 'claim', { receiptId: id.receiptId, userId, ip: '' });
-  if (out.status === 'claimed') return reply(env, ev.replyToken, [receiptFlex(out.receipt, { liffUrl: liffUrlFor(env, out.receipt.receiptId) })]);
+  if (out.status === 'claimed') return reply(env, ev.replyToken, [receiptMessage(out.receipt, { origin, liffUrl: liffUrlFor(env, out.receipt.receiptId) })]);
   return reply(env, ev.replyToken, [{ type: 'text', text: CLAIM_MESSAGES[out.status] || 'ไม่พบใบเสร็จ' }]);
 }
 
@@ -208,7 +218,7 @@ async function postWebhook(request, env, ctx) {
   let p; try { p = JSON.parse(body.text); } catch (e) { return err(400, 'bad_json', ''); }
   const events = Array.isArray(p.events) ? p.events.slice(0, 20) : [];
   // ตอบ LINE 200 ทันที แล้วจัดการ event ต่อเบื้องหลัง (LINE รอไม่นาน)
-  const work = Promise.all(events.map((ev) => handleEvent(env, ev).catch((e) => console.warn('[member] event failed', e && e.message))));
+  const work = Promise.all(events.map((ev) => handleEvent(env, ev, new URL(request.url).origin).catch((e) => console.warn('[member] event failed', e && e.message))));
   if (ctx && ctx.waitUntil) ctx.waitUntil(work); else await work;
   return json({ ok: true });
 }
@@ -227,6 +237,8 @@ export default {
       if (path === '/member/api/sessions' || path.startsWith('/member/api/sessions/')) return sessionRoute(request, env, path);
       if (path === '/member/api/my-receipts' && request.method === 'POST') return postMyReceipts(request, env);
       if (path === '/member/admin/push') return adminPush(request, env);
+      const img = request.method === 'GET' && path.match(/^\/member\/img\/([A-Z2-9]{24})\.png$/);
+      if (img) return getImage(env, img[1]);
       if ((path === '/member/liff' || path.startsWith('/member/liff/')) && request.method === 'GET') {
         return new Response(liffPage({ liffId: env.LIFF_ID || '' }), {
           headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }

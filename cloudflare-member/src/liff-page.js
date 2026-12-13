@@ -85,6 +85,11 @@ export function liffPage({ liffId }) {
 
   // ---------- ใบเสร็จ ----------
   function renderReceipt(r) {
+    if (r.kind === 'image') {
+      if (!r.imageKey) { message('⌛', 'รูปใบเสร็จหมดอายุแล้ว'); return; }
+      app.innerHTML = '<img alt="ใบเสร็จรับเงิน" style="display:block;width:100%" src="/member/img/' + esc(r.imageKey) + '.png">';
+      return;
+    }
     var h = '<span class="tag">' + esc(r.branchName) + '</span>' +
       '<div class="meta"><span>เลขที่ ' + esc(r.billNo) + '</span><span>' + esc(thDate(r.issuedAt)) + '</span></div><div class="items">';
     (r.items || []).forEach(function (it) {
@@ -119,7 +124,7 @@ export function liffPage({ liffId }) {
         if (!all.length) { message('🧾', 'ยังไม่มีใบเสร็จ — สแกน QR บนจอที่เคาน์เตอร์ตอนชำระเงิน บิลจะเข้ามาที่นี่'); return; }
         var h = '<div class="msg" style="padding:4px 0 8px;text-align:left"><h2>ใบเสร็จของฉัน</h2>' + (j.member ? '<div class="s" style="color:var(--muted)">คุณ ' + esc(j.member.nickname) + '</div>' : '') + '</div><div class="list">';
         all.forEach(function (r) {
-          h += '<a href="./r?id=' + encodeURIComponent(r.receiptId) + '"><span><div class="d">' + esc(thDate(r.issuedAt)) + '</div><div class="s">' + esc(BR[r.branch] || r.branch) + ' · ' + esc(r.billNo) + (r.review ? ' · รอร้านตรวจ' : '') + '</div></span><span class="t">' + baht(r.total) + ' ฿</span></a>';
+          h += '<a href="./r?id=' + encodeURIComponent(r.receiptId) + '"><span><div class="d">' + esc(thDate(r.issuedAt)) + '</div><div class="s">' + esc(BR[r.branch] || r.branch) + ' · ' + esc(r.billNo) + (r.review ? ' · รอร้านตรวจ' : '') + '</div></span><span class="t">' + (r.image ? 'ดูรูป' : baht(r.total) + ' ฿') + '</span></a>';
         });
         h += '</div>' + (j.more ? '<button class="wide" id="more" style="background:#fff;color:var(--red);border:1px solid var(--red)">ดูเพิ่ม</button>' : '');
         app.innerHTML = h;

@@ -147,3 +147,32 @@ console.log('bill-reader: ok');
   void DAY;
   console.log('ok - stale bill date guard');
 }
+
+// ---- ใบเสร็จแบบภาพ: ช่องทางแยกจากคิวบิล (คูปองไม่เห็น) ----
+{
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'billimg-'));
+  let clock = Date.now();
+  const got = [];
+  let boom = false;
+  const src3 = createBillSource({
+    dir: d, readBill: () => null, now: () => clock, settleMs: 1000,
+    readImage: (buf) => (buf.toString('latin1', 0, 3) === 'IMG' ? { hash: buf.toString('latin1', 3, 6) } : null),
+    onImage: (img) => { got.push(img); if (boom) throw new Error('boom'); }
+  });
+  const put = (name, body) => fs.writeFileSync(path.join(d, name), Buffer.concat([Buffer.from(body), Buffer.alloc(400)]));
+  put('a.SPL', 'IMGaaa');
+  src3.poll();
+  assert.strictEqual(got.length, 0, 'ยังไม่นิ่ง');
+  clock += 1500; src3.poll(); src3.poll();
+  assert.strictEqual(got.length, 1, 'นิ่งแล้วเรียกครั้งเดียว');
+  assert.strictEqual(got[0].capturedAt, fs.statSync(path.join(d, 'a.SPL')).mtimeMs);
+  put('b.SPL', 'IMGaaa'); src3.poll(); clock += 1500; src3.poll();
+  assert.strictEqual(got.length, 1, 'บิลเดียวกันพิมพ์สองงาน = ส่งครั้งเดียว');
+  assert.deepStrictEqual(src3.take(5), [], 'ไม่เข้าคิวคูปอง'); assert.strictEqual(src3.pending(), 0);
+  boom = true; put('c.SPL', 'IMGccc'); src3.poll(); clock += 1500;
+  assert.doesNotThrow(() => src3.poll(), 'ผู้รับพังต้องไม่ล้ม');
+  assert.strictEqual(got.length, 2);
+  put('d.SPL', 'xxxxxx'); src3.poll(); clock += 1500; src3.poll();
+  assert.strictEqual(got.length, 2, 'ไม่ใช่ใบเสร็จ');
+  console.log('PASS bill-source ช่องทางภาพ');
+}

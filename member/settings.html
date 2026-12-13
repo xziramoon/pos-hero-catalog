@@ -109,6 +109,7 @@
     else if (!s.ready) h = '<b class="warn">ตั้งค่ายังไม่ครบ:</b> ' + esc(s.missing.join(', '));
     else h = '<b class="ok">ทำงานอยู่</b> — สาขา' + (c.branch === 'W' ? 'วงเวียน' : 'แยกคลองยาง');
     var small = [];
+    if (s.config && s.config.enabled && s.helperOk === false) small.push('<b class="warn">ตัวช่วยอ่านบิลไม่ทำงาน — ใบเสร็จจะไม่เข้า LINE</b> ติดตั้งจากหน้าตั้งค่าเซียมซี');
     if (s.pending) small.push('ใบเสร็จรอส่ง ' + s.pending + ' ใบ');
     if (s.lastSend && s.lastSend.at) small.push(s.lastSend.ok ? 'ส่งสำเร็จล่าสุด ' + timeStr(s.lastSend.at) : 'ส่งไม่สำเร็จ ' + timeStr(s.lastSend.at) + ': ' + esc(s.lastSend.error || ''));
     var MR = { bound: 'ผูกกับสมาชิกแล้ว', quota: 'เกินโควตาส่งเข้าแชทเดือนนี้ (ลูกค้าดูได้ใน "ใบเสร็จของฉัน")', review: 'ยอดไม่ตรง รอตรวจ', push_failed: 'ส่งเข้าแชทไม่สำเร็จ (ลูกค้าอาจยังไม่ได้เพิ่มเพื่อน)', no_session: 'การยืนยันหมดอายุ', used: 'การยืนยันถูกใช้ไปแล้ว', taken: 'บิลนี้ผูกกับคนอื่นแล้ว', rejected: 'Worker ไม่รับบิล' };

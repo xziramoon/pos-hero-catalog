@@ -2,7 +2,8 @@
 // เรียกจาก Worker เท่านั้น (POST /rpc) — การตรวจ Shop Key / ลายเซ็น / ID token ทำที่ Worker ก่อนส่งมาที่นี่
 import { decideClaim, receiptView, DAY_MS, newId, sessionState, decideConfirm, canBind, monthKey, cleanNickname, normalizePhone, maskPhone, SESSION_WAIT_MS } from './core.js';
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
+const IMAGE_KEEP_DAYS = 90; // รูปใบเสร็จเก็บนานเท่านี้ แล้วลบเฉพาะรูป (แถวบิลยังอยู่)
 const HOUR_MS = 60 * 60 * 1000;
 const PURGE_EVERY_MS = HOUR_MS;
 const RATE_LIMITS = { user: 20, ip: 60 }; // ครั้งที่รับไม่สำเร็จต่อชั่วโมง
@@ -80,6 +81,14 @@ export class Member {
       this.sql.exec('ALTER TABLE members ADD COLUMN phone TEXT');
       this.sql.exec('CREATE UNIQUE INDEX IF NOT EXISTS members_phone ON members(phone) WHERE phone IS NOT NULL AND deleted_at IS NULL');
     }
+    if (v < 4) {
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS receipt_images (
+        receipt_id TEXT PRIMARY KEY,
+        image_key TEXT UNIQUE NOT NULL,
+        png_base64 TEXT,
+        created_at INTEGER NOT NULL
+      )`);
+    }
     this.sql.exec("INSERT INTO settings (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", String(SCHEMA_VERSION));
   }
 
@@ -90,7 +99,11 @@ export class Member {
   }
   setSetting(key, value) { this.sql.exec('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, JSON.stringify(value)); }
 
-  row(receiptId) { return this.sql.exec('SELECT * FROM receipts WHERE receipt_id = ?', receiptId).toArray()[0] || null; }
+  row(receiptId) { return this.sql.exec('SELECT r.*, i.image_key, i.png_base64 IS NOT NULL AS has_image FROM receipts r LEFT JOIN receipt_images i ON i.receipt_id = r.receipt_id WHERE r.receipt_id = ?', receiptId).toArray()[0] || null; }
+  image({ key }) {
+    const r = this.sql.exec('SELECT png_base64 FROM receipt_images WHERE image_key = ?', key).toArray()[0];
+    return { png: (r && r.png_base64) || null };
+  }
   session(id) { return this.sql.exec('SELECT * FROM sessions WHERE session_id = ?', id).toArray()[0] || null; }
   memberByLine(userId) { return this.sql.exec('SELECT * FROM members WHERE line_user_id = ? AND deleted_at IS NULL', userId).toArray()[0] || null; }
   memberByPhone(phone) { return this.sql.exec('SELECT * FROM members WHERE phone = ? AND deleted_at IS NULL', phone).toArray()[0] || null; }
@@ -133,8 +146,15 @@ export class Member {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       r.receiptId, r.branch, r.billNo, r.posId, r.issuedAt, r.billDate, JSON.stringify(r.items), r.subtotal, r.discount, r.total, r.payment, r.received, r.change, r.rawText, r.mismatch ? 1 : 0, now);
     }
+    // เก็บรูปก่อนผูก (ข้อความที่ส่งต้องอ้างคีย์รูป) ; บิลเดิมที่รูปถูกลบไปแล้วและยังไม่มีเจ้าของ = ใส่กลับ
+    if (r.image) {
+      this.sql.exec('INSERT OR IGNORE INTO receipt_images (receipt_id, image_key, png_base64, created_at) VALUES (?, ?, ?, ?)', receiptId, newId(24), r.image, now);
+      this.sql.exec('UPDATE receipt_images SET png_base64 = ?, created_at = ? WHERE receipt_id = ? AND png_base64 IS NULL AND receipt_id IN (SELECT receipt_id FROM receipts WHERE claimed_by IS NULL)', r.image, now, receiptId);
+    }
     const out = { receiptId, existing, mismatch: !!r.mismatch, member: null };
     if (r.sessionId) out.member = this.bindSession(r.sessionId, receiptId, r.branch, now);
+    // รูปเก็บเฉพาะบิลที่มีสมาชิกเป็นเจ้าของ
+    if (r.image) this.sql.exec('UPDATE receipt_images SET png_base64 = NULL WHERE receipt_id = ? AND receipt_id IN (SELECT receipt_id FROM receipts WHERE claimed_by IS NULL)', receiptId);
     this.maybePurge(now);
     return out;
   }
@@ -237,11 +257,11 @@ export class Member {
   myReceipts({ userId, before, limit = 20 }) {
     const lim = Math.min(50, Math.max(1, Number(limit) || 20));
     const b = Number(before) > 0 ? Number(before) : 9e15;
-    const rows = this.sql.exec('SELECT receipt_id, branch, bill_no, issued_at, total, mismatch, status FROM receipts WHERE claimed_by = ? AND issued_at < ? ORDER BY issued_at DESC LIMIT ?', userId, b, lim + 1).toArray();
+    const rows = this.sql.exec('SELECT r.receipt_id, r.branch, r.bill_no, r.issued_at, r.total, r.mismatch, r.status, i.image_key FROM receipts r LEFT JOIN receipt_images i ON i.receipt_id = r.receipt_id WHERE r.claimed_by = ? AND r.issued_at < ? ORDER BY r.issued_at DESC LIMIT ?', userId, b, lim + 1).toArray();
     const m = this.memberByLine(userId);
     return {
       member: m ? { nickname: m.nickname } : null,
-      receipts: rows.slice(0, lim).map((r) => ({ receiptId: r.receipt_id, branch: r.branch, billNo: r.bill_no, issuedAt: r.issued_at, total: r.total, review: !!r.mismatch || r.status === 'void' })),
+      receipts: rows.slice(0, lim).map((r) => ({ receiptId: r.receipt_id, branch: r.branch, billNo: r.bill_no, issuedAt: r.issued_at, total: r.image_key ? null : r.total, image: !!r.image_key, review: !!r.mismatch || r.status === 'void' })),
       more: rows.length > lim
     };
   }
@@ -289,6 +309,7 @@ export class Member {
     this.sql.exec('UPDATE receipts SET items_json = NULL, raw_text = NULL WHERE claimed_by IS NULL AND issued_at < ? AND items_json IS NOT NULL', now - keep * DAY_MS);
     this.sql.exec('DELETE FROM rate_limits WHERE window_start < ?', now - HOUR_MS);
     this.sql.exec('DELETE FROM sessions WHERE created_at < ?', now - 2 * DAY_MS);
+    this.sql.exec('UPDATE receipt_images SET png_base64 = NULL WHERE created_at < ? AND png_base64 IS NOT NULL', now - IMAGE_KEEP_DAYS * DAY_MS);
   }
 
   async fetch(request) {
@@ -300,6 +321,7 @@ export class Member {
     switch (op) {
       case 'putReceipt': out = this.putReceipt(args, now); break;
       case 'claim': out = this.claim(args, now); break;
+      case 'image': out = this.image(args); break;
       case 'createSession': out = this.createSession(args, now); break;
       case 'sessionStatus': out = this.sessionStatus(args, now); break;
       case 'cancelSession': out = this.cancelSession(args, now); break;

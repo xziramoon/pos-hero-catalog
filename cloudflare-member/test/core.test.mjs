@@ -2,7 +2,7 @@
 import assert from 'assert';
 import * as C from '../src/core.js';
 import { verifySignature, sign, apiBase } from '../src/line.js';
-import { receiptFlex } from '../src/flex.js';
+import { receiptFlex, receiptMessage } from '../src/flex.js';
 import { liffPage } from '../src/liff-page.js';
 
 let n = 0;
@@ -148,6 +148,33 @@ await t('LIFF: มีหน้าสมาชิก/ช่องเบอร์ 
   const h = liffPage({ liffId: 'x' });
   assert.ok(h.includes('type="tel"') && h.includes('/member/api/register'));
   new Function(h.split('<script>')[1].split('</script>')[0]); // ไม่ throw = syntax ถูก
+});
+
+const PNG = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.alloc(100, 7)]).toString('base64');
+const img = (o = {}) => ({ kind: 'image', receiptId: 'W-IMG-AAAA1111BBBB2222-ABC234', branch: 'W', billNo: 'IMG-AAAA1111BBBB2222', issuedAt: NOW - 1000, image: PNG, sessionId: 'SESSAAAA22', ...o });
+const val = (p, keyBranch = 'W') => C.validateReceipt(p, { keyBranch, now: NOW });
+await t('บิลรูป: ผ่านเมื่อมี PNG + session ; ไม่มียอด/รายการก็ได้', () => {
+  const v = val(img());
+  assert.strictEqual(v.ok, true, v.error);
+  assert.strictEqual(v.receipt.kind, 'image'); assert.strictEqual(v.receipt.total, 0); assert.deepStrictEqual(v.receipt.items, []); assert.strictEqual(v.receipt.mismatch, false); assert.strictEqual(v.receipt.image, PNG);
+});
+await t('บิลรูป: ปฏิเสธรูปเสีย/ใหญ่เกิน, ไม่มี session, สาขาผิด', () => {
+  assert.strictEqual(val(img({ image: Buffer.from('not a png').toString('base64') })).error, 'bad_image');
+  assert.strictEqual(val(img({ image: undefined })).error, 'bad_image');
+  assert.strictEqual(val(img({ image: PNG + '!!' })).error, 'bad_image');
+  assert.strictEqual(val(img({ image: PNG.slice(0, 12) + 'A'.repeat(1000 * 1024) })).error, 'bad_image');
+  assert.strictEqual(val(img({ sessionId: undefined })).error, 'no_session');
+  assert.strictEqual(val(img(), 'K').error, 'wrong_branch');
+});
+await t('receiptView/ข้อความ: บิลรูปส่งเป็นรูป, หมดอายุเป็นข้อความ, บิลเดิมเป็น Flex', () => {
+  const row = { receipt_id: 'W-IMG-X-ABC234', branch: 'W', bill_no: 'IMG-X', issued_at: NOW, items_json: '[]', total: 0, image_key: 'K'.repeat(24), has_image: 1 };
+  const v = C.receiptView(row);
+  assert.strictEqual(v.kind, 'image'); assert.strictEqual(v.imageKey, 'K'.repeat(24)); assert.strictEqual(v.total, null);
+  const m = receiptMessage(v, { origin: 'https://w.example' });
+  assert.deepStrictEqual(m, { type: 'image', originalContentUrl: 'https://w.example/member/img/' + 'K'.repeat(24) + '.png', previewImageUrl: 'https://w.example/member/img/' + 'K'.repeat(24) + '.png' });
+  const gone = C.receiptView({ ...row, has_image: 0 });
+  assert.strictEqual(gone.imageKey, null); assert.strictEqual(receiptMessage(gone, { origin: 'https://w.example' }).type, 'text');
+  assert.strictEqual(receiptMessage(C.receiptView({ ...row, image_key: null, total: 5 }), { origin: 'https://w.example' }).type, 'flex');
 });
 
 console.log(`\nmember worker core: ${n} tests passed`);

@@ -9,6 +9,14 @@ const MAX_ROWS = 25; // Flex มีเพดานขนาด — บิลย�
 const txt = (text, o = {}) => ({ type: 'text', text: String(text), size: 'sm', wrap: true, ...o });
 const row = (l, r, o = {}) => ({ type: 'box', layout: 'horizontal', contents: [txt(l, { flex: o.lf || 5, color: o.lc || '#333333', weight: o.bold ? 'bold' : 'regular' }), txt(r, { flex: o.rf || 3, align: 'end', weight: o.bold ? 'bold' : 'regular', color: o.rc || '#111111' })] });
 
+// ข้อความใบเสร็จที่ส่งเข้าแชท: บิลรูป = ข้อความรูป (ต้องการ origin ของ Worker), บิลตัวหนังสือ = Flex
+export function receiptMessage(v, { origin, liffUrl } = {}) {
+  if (v.kind !== 'image') return receiptFlex(v, { liffUrl });
+  if (!v.imageKey) return { type: 'text', text: 'รูปใบเสร็จหมดอายุแล้ว' };
+  const url = origin + '/member/img/' + v.imageKey + '.png';
+  return { type: 'image', originalContentUrl: url, previewImageUrl: url };
+}
+
 export function receiptFlex(v, { liffUrl } = {}) {
   const items = v.items || [];
   const lines = [];

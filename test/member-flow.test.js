@@ -305,6 +305,83 @@ const run = async (name, fn) => { await fn(); n++; console.log('PASS ' + name); 
     assert.strictEqual(r.ok, false); assert.ok(/เชื่อมต่อ/.test(r.message), r.message);
   });
 
+  const slip = (hash, extra = {}) => ({ width: 568, height: 100, rows: Buffer.alloc(71 * 100), headerBottom: 59, hash, capturedAt: Date.now(), ...extra });
+  const uploads = () => fetchCalls.filter((c) => c.url.endsWith('/member/api/receipts'));
+
+  await run('ใบเสร็จภาพ: มีสมาชิก → ส่งรูปพร้อม sessionId ครั้งเดียว ไม่พิมพ์ QR', async () => {
+    const dir = setup({ memberCfg: { ...MEMBER_DISPLAY, printQr: true } });
+    await member.submitPhone('0812345678');
+    assert.deepStrictEqual(await member.onReceiptImage(slip('AAAA1111BBBB2222')), { sent: true });
+    await sleep(120);
+    assert.strictEqual(uploads().length, 1);
+    const p = uploads()[0].body;
+    assert.strictEqual(p.kind, 'image'); assert.strictEqual(p.sessionId, 'SESSPHON22'); assert.strictEqual(p.billNo, 'IMG-AAAA1111BBBB2222'); assert.strictEqual(p.branch, 'W');
+    assert.ok(/^W-IMG-AAAA1111BBBB2222-[A-Z2-9]{6}$/.test(p.receiptId), p.receiptId);
+    assert.deepStrictEqual([...Buffer.from(p.image, 'base64').subarray(0, 4)], [137, 80, 78, 71]);
+    assert.strictEqual(renders.length, 0);
+    assert.strictEqual(member.getState().lastMember.pushed, true);
+    assert.ok(fs.existsSync(path.join(dir, 'member-receipts.json')));
+  });
+
+  await run('ใบเสร็จภาพ: ไม่มีสมาชิก / ปิดระบบ → ไม่อัปโหลดอะไร', async () => {
+    setup({ memberCfg: MEMBER_DISPLAY });
+    assert.deepStrictEqual(await member.onReceiptImage(slip('CCCC')), { sent: false, reason: 'no_member' });
+    setup();
+    assert.deepStrictEqual(await member.onReceiptImage(slip('CCCC')), { sent: false, reason: 'off' });
+    await sleep(120); assert.strictEqual(uploads().length, 0);
+  });
+
+  await run('ใบเสร็จภาพ: รูปใหญ่เกิน → ไม่ส่ง และการยืนยันยังอยู่สำหรับบิลถัดไป', async () => {
+    setup({ memberCfg: MEMBER_DISPLAY });
+    await member.submitPhone('0812345678');
+    const big = slip('DDDD', { height: 15000, rows: require('crypto').randomBytes(71 * 15000) });
+    assert.deepStrictEqual(await member.onReceiptImage(big), { sent: false, reason: 'too_big' });
+    assert.strictEqual(member.getState().session.phase, 'confirmed');
+  });
+
+  await run('ตัวช่วยอ่านบิลไม่ทำงาน → สถานะและเมนูถาดบอก', async () => {
+    const dir = setup({ memberCfg: MEMBER_DISPLAY });
+    member.shutdown();
+    let ok = false;
+    member.init({ app: { getPath: () => dir }, log: () => {}, fetch: fakeFetch, billHelperOk: () => ok });
+    assert.strictEqual(member.getState().helperOk, false);
+    assert.ok(/ตัวอ่านบิลไม่ทำงาน/.test(member.trayItems()[0].label));
+    ok = true;
+    assert.strictEqual(member.getState().helperOk, true);
+    assert.ok(!/ตัวอ่านบิล/.test(member.trayItems()[0].label));
+  });
+
+  // งานพิมพ์ภาพจำลอง: แถบชื่อร้าน + หัว "ใบเสร็จรับเงิน" จากแม่แบบจริง + เนื้อหา
+  function rasterJob(seed) {
+    const zlib = require('zlib'), tpl = require('../member/receipt-header.json');
+    const rb = 71, band = (h, v) => Buffer.alloc(rb * h, v);
+    const rows = Buffer.concat([band(12, 0x18), band(10, 0), Buffer.from(tpl.rows, 'base64'), band(10, 0), band(30, seed)]);
+    const z = zlib.deflateSync(rows), head = Buffer.alloc(17);
+    head.set([0x1d, 0x38, 0x4c]); head.writeUInt32LE(10 + z.length, 3); head.set([0x30, 0x70, 49, 1, 1, 49], 7);
+    head.writeUInt16LE(568, 13); head.writeUInt16LE(rows.length / rb, 15);
+    return Buffer.concat([head, z, Buffer.from([0x1d, 0x28, 0x4c, 2, 0, 0x30, 0x32]), Buffer.from([0x1b, 0x4a, 0, 0x1b, 0x4a, 0xc1]), Buffer.alloc(0)]);
+  }
+  async function printRaster(dir, seed) {
+    fs.mkdirSync(path.join(dir, 'bills'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'bills', 'RS' + (++fileNo) + '.SPL'), rasterJob(seed));
+    await sleep(30); fm._getBillSrc().poll(); await sleep(30); fm._getBillSrc().poll(); await sleep(150);
+  }
+
+  await run('ครบเส้นทาง: ไฟล์พิมพ์ภาพ → ส่งรูปเข้า LINE แม้ปิดโหมดเซียมซี (ไม่ผ่าน handleBatch ไม่ตัดกระดาษ)', async () => {
+    const dir = setup({ fortune: { mode: 'off' }, memberCfg: MEMBER_DISPLAY });
+    await member.submitPhone('0812345678');
+    await printRaster(dir, 0x33);
+    assert.strictEqual(uploads().length, 1); assert.strictEqual(uploads()[0].body.kind, 'image');
+    assert.strictEqual(sent.length, 0, 'ไม่ส่งอะไรเข้าเครื่องพิมพ์');
+    assert.strictEqual(fm._getBillSrc().pending(), 0, 'ไม่เข้าคิวคูปอง');
+  });
+
+  await run('ครบเส้นทาง: ปิดระบบสมาชิก → ไม่ถอดภาพ ไม่อัปโหลด', async () => {
+    const dir = setup();
+    await printRaster(dir, 0x35);
+    assert.strictEqual(uploads().length, 0);
+  });
+
   member.shutdown();
   console.log(`\n${n} member flow tests passed`);
   process.exit(0);

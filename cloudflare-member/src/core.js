@@ -39,6 +39,29 @@ export function calcPoints({ total, payment, mismatch, status }, rules = {}) {
 const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : null);
 const numOrNull = (v) => (isNum(v) ? v : null);
 
+export const MAX_IMAGE_BYTES = 700 * 1024;
+const IMAGE_B64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+
+// บิลรูป (POS พิมพ์เป็นภาพ): ไม่มีรายการ/ยอดเป็นตัวเลข มีแต่ PNG ; ส่งมาเฉพาะบิลที่สมาชิกยืนยันแล้ว
+function validateImage(p, id, now) {
+  const b64 = typeof p.image === 'string' ? p.image : '';
+  if (!b64.startsWith('iVBORw0KGgo') || b64.length > Math.ceil(MAX_IMAGE_BYTES / 3) * 4 || !IMAGE_B64_RE.test(b64)) return { ok: false, error: 'bad_image' };
+  if (!SESSION_ID_RE.test(String(p.sessionId || ''))) return { ok: false, error: 'no_session' };
+  return {
+    ok: true,
+    receipt: {
+      kind: 'image', receiptId: id.receiptId, branch: id.branch, billNo: id.billNo, posId: str(p.posId, 40), issuedAt: clampIssuedAt(p.issuedAt, now),
+      billDate: null, items: [], subtotal: null, discount: 0, total: 0, payment: null, received: null, change: null, rawText: null, mismatch: false,
+      image: b64, sessionId: p.sessionId
+    }
+  };
+}
+// เวลาออกบิล: เชื่อเวลาเครื่อง POS ได้ถ้าไม่เพี้ยนเกิน (ส่งจาก outbox ช้าได้หลายวัน) — อนาคตเกิน 10 นาที/อดีตเกิน 30 วัน ใช้เวลาเซิร์ฟเวอร์
+function clampIssuedAt(v, now) {
+  const t = isNum(v) ? Math.round(v) : now;
+  return t > now + 10 * 60 * 1000 || t < now - 30 * DAY_MS ? now : t;
+}
+
 // ตรวจ + ทำความสะอาดบิลที่ POS Hero ส่งมา → { ok, receipt } หรือ { ok:false, error }
 // branch ต้องตรงกับ Shop Key ที่ใช้ (กันสาขาหนึ่งส่งบิลแทนอีกสาขา)
 export function validateReceipt(p, { keyBranch, now }) {
@@ -48,6 +71,7 @@ export function validateReceipt(p, { keyBranch, now }) {
   if (id.branch !== keyBranch) return { ok: false, error: 'wrong_branch' };
   if (p.branch !== undefined && p.branch !== id.branch) return { ok: false, error: 'wrong_branch' };
   if (p.billNo !== undefined && p.billNo !== id.billNo) return { ok: false, error: 'bill_no_differs' };
+  if (p.kind === 'image') return validateImage(p, id, now);
   if (!Array.isArray(p.items) || p.items.length > 300) return { ok: false, error: 'bad_items' };
   if (!isNum(p.total) || p.total < 0 || p.total > 10000000) return { ok: false, error: 'bad_total' };
   const items = p.items.map((it) => ({
@@ -58,9 +82,7 @@ export function validateReceipt(p, { keyBranch, now }) {
   }));
   const discount = isNum(p.discount) ? Math.abs(p.discount) : 0;
   const chk = checkTotals({ items, discount, total: p.total });
-  // เวลาออกบิล: เชื่อเวลาเครื่อง POS ได้ถ้าไม่เพี้ยนเกิน (ส่งจาก outbox ช้าได้หลายวัน) — อนาคตเกิน 10 นาที/อดีตเกิน 30 วัน ใช้เวลาเซิร์ฟเวอร์
-  let issuedAt = isNum(p.issuedAt) ? Math.round(p.issuedAt) : now;
-  if (issuedAt > now + 10 * 60 * 1000 || issuedAt < now - 30 * DAY_MS) issuedAt = now;
+  const issuedAt = clampIssuedAt(p.issuedAt, now);
   const rawLines = Array.isArray(p.rawLines) ? p.rawLines.slice(0, 200).map((l) => String(l).slice(0, 200)) : null;
   return {
     ok: true,
@@ -112,7 +134,7 @@ export const CLAIM_MESSAGES = {
 export function receiptView(row) {
   let items = [];
   try { items = JSON.parse(row.items_json || '[]'); } catch (e) { items = []; }
-  return {
+  const view = {
     receiptId: row.receipt_id,
     branch: row.branch,
     branchName: BRANCHES[row.branch] || row.branch,
@@ -127,6 +149,9 @@ export function receiptView(row) {
     received: row.received,
     change: row.change
   };
+  // บิลรูป: ไม่มียอดเป็นตัวเลข ; imageKey = null เมื่อรูปหมดอายุ
+  if (row.image_key) return { ...view, kind: 'image', imageKey: row.has_image ? row.image_key : null, total: null };
+  return view;
 }
 
 export const PAYMENT_TH = { cash: 'เงินสด', transfer: 'โอนเงิน', welfare: 'บัตรสวัสดิการ', other: 'อื่น ๆ' };
