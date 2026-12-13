@@ -445,6 +445,18 @@ const run = async (name, fn) => { await fn(); n++; console.log('PASS ' + name); 
     assert.strictEqual(await holdJob(dir, '004', rasterJob(0x43)), 'drop');
   });
 
+  await run('ปุ่มติดตั้งตัวส่งต่อ: หน้าต่างต้องมองเห็นได้ (สคริปต์ถามเลขเครื่องพิมพ์)', async () => {
+    setup({ memberCfg: MEMBER_DISPLAY });
+    const calls = [], handlers = {};
+    member.shutdown();
+    member.init({ app: { getPath: () => fs.mkdtempSync(path.join(os.tmpdir(), 'member-ipc-')), isPackaged: false, getVersion: () => 't' }, log: () => {}, fetch: fakeFetch, relayDir: path.join(os.tmpdir(), 'no-relay-here'), relayScripts: 'C:/x/relay', spawn: (f, a, o) => { calls.push({ f, a, o }); return { unref() {} }; }, ipcMain: { handle: (n, fn) => { handlers[n] = fn; }, on() {} } });
+    assert.deepStrictEqual(await handlers['member:relay-install'](), { ok: true });
+    assert.ok(calls[0].a.some((x) => /setup-relay\.ps1$/.test(x)));
+    assert.strictEqual(calls[0].o.windowsHide, false);
+    await handlers['member:relay-remove']();
+    assert.ok(calls[1].a.some((x) => /remove-relay\.ps1$/.test(x)));
+  });
+
   await run('ติดตั้งตัวส่งต่อแล้ว → อ่านบิลจากสำเนาของตัวส่งต่อ ไม่ใช่โฟลเดอร์ตัวช่วยเดิม (ไม่ส่งซ้ำ)', async () => {
     const dir = setup({ fortune: { mode: 'off' }, memberCfg: MEMBER_DISPLAY }); installRelay(dir);
     await member.submitPhone('0812345678');

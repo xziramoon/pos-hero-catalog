@@ -282,7 +282,7 @@ function runRelayScript(name) {
   const dir = ctx && ctx.relayScripts;
   if (!dir) return { ok: false, error: 'ไม่พบสคริปต์ติดตั้ง' };
   try {
-    const child = (ctx.spawn || require('child_process').spawn)('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, name)], { detached: true, stdio: 'ignore', windowsHide: true });
+    const child = (ctx.spawn || require('child_process').spawn)('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, name)], { detached: true, stdio: 'ignore', windowsHide: false });
     if (child && child.unref) child.unref();
     return { ok: true };
   } catch (e) { return { ok: false, error: e && e.message }; }
