@@ -35,7 +35,7 @@ try {
     $printer = Get-Printer -Name $PosPrinter
     if ($printer.PortName -eq $PortName) { throw 'เครื่องพิมพ์นี้ชี้มาที่ตัวส่งต่ออยู่แล้ว' }
     if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) { throw "พอร์ต $Port ถูกโปรแกรมอื่นใช้อยู่" }
-    $real = "$PosPrinter (POS Hero จริง)"
+    $real = "$PosPrinter (POS Hero)"
 
     New-Item -ItemType Directory -Force -Path $Dir | Out-Null
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'pos-relay.ps1') -Destination (Join-Path $Dir 'pos-relay.ps1') -Force

@@ -8,6 +8,13 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 
+// ชื่อคิวเครื่องพิมพ์จริงต้องเป็น ASCII: ตัวสั่งพิมพ์ของ POS Hero (build/raw-print.ps1) ใช้ OpenPrinterA ชื่อภาษาไทยจะเพี้ยนและหาไม่เจอ
+{
+  const setup = fs.readFileSync(path.join(__dirname, '..', 'relay', 'setup-relay.ps1'), 'utf8');
+  const m = setup.match(/\$real = "\$PosPrinter([^"]*)"/);
+  assert.ok(m, 'real queue name not found in setup-relay.ps1');
+  assert.ok(/^[\x20-\x7e]*$/.test(m[1]), 'real queue suffix must be ASCII: ' + m[1]);
+}
 if (process.platform !== 'win32') { console.log('relay: skipped (not Windows)'); process.exit(0); }
 
 const script = path.join(__dirname, '..', 'relay', 'pos-relay.ps1');
