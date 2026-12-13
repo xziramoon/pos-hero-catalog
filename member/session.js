@@ -16,6 +16,8 @@ const QR_IDLE_HIDE_MS = 5 * 1000;      // ตะกร้าว่างนา�
 const SENT_SHOW_MS = 8 * 1000;
 const QUEUED_AFTER_MS = 15 * 1000;     // ส่งไม่ทันใน 15 วิ (เน็ตหลุด) → บอกว่าจะเข้า LINE ทีหลัง
 const RETRY_CREATE_MS = 15 * 1000;
+const STALE_BILL_MS = 60 * 1000;       // ใบเสร็จภาพที่ไฟล์เก่ากว่านี้ = ของค้าง ไม่เกี่ยวกับลูกค้าคนปัจจุบัน
+const BILL_SLACK_MS = 10 * 1000;       // บิลต้องพิมพ์หลังลูกค้ายืนยัน (เผื่อรอบถามสถานะ/นาฬิกาคลาดเล็กน้อย)
 
 function createSessionManager({ client, getConfig, showOverlay, log = () => {}, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
   let s = { phase: 'off' }; // off | creating | waiting | confirmed | sending
@@ -97,7 +99,9 @@ function createSessionManager({ client, getConfig, showOverlay, log = () => {}, 
       } else if (s.phase === 'confirmed') armIdleCancel();
     },
     // บิลพิมพ์ → sessionId ของลูกค้าที่ยืนยันแล้ว (ใช้ครั้งเดียว) หรือ null
-    consume() {
+    // billAt = เวลาที่ไฟล์บิลถูกเขียน (ถ้ารู้): บิลค้างเก่า/บิลที่พิมพ์ก่อนยืนยัน ไม่แตะสถานะเลย
+    consume({ billAt } = {}) {
+      if (billAt !== undefined && (billAt < now() - STALE_BILL_MS || (s.phase === 'confirmed' && billAt < s.at - BILL_SLACK_MS))) return null;
       if (s.phase === 'waiting') { // บิลออกแต่ไม่มีใครยืนยัน → QR นี้เป็นของลูกค้าคนนี้ หมุนใหม่ให้คนต่อไป
         const old = s.id; reset(false); client.cancelSession(old).catch(() => {}); show({ state: 'none' });
         if (cartActive) create().catch(() => {});

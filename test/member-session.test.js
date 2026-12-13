@@ -207,5 +207,20 @@ const run = async (name, fn) => { await fn(); n++; console.log('PASS ' + name); 
     assert.strictEqual((await noLiff.m.confirmByPhone('0812345678')).ok, true);
   });
 
+  await run('ใบเสร็จภาพ: บิลที่พิมพ์ก่อนลูกค้ายืนยัน → ไม่ผูก และการยืนยันยังอยู่', async () => {
+    const x = setup();
+    await x.m.confirmByPhone('0812345678');
+    assert.strictEqual(x.m.consume({ billAt: x.c.now() - 20000 }), null);
+    assert.strictEqual(x.m.state().phase, 'confirmed');
+    assert.strictEqual(x.m.consume({ billAt: x.c.now() }).sessionId, 'PHONE23456');
+  });
+
+  await run('ใบเสร็จภาพ: ไฟล์เก่าค้าง ขณะ QR รออยู่ → ไม่หมุน QR', async () => {
+    const x = setup(); x.m.setCartActive(true); await flush();
+    const id = x.m.state().sessionId;
+    assert.strictEqual(x.m.consume({ billAt: x.c.now() - 120000 }), null);
+    assert.strictEqual(x.m.state().sessionId, id); assert.ok(!x.calls.includes('cancel:' + id));
+  });
+
   console.log(`\n${n} member session tests passed`);
 })().catch((e) => { console.error(e); process.exit(1); });

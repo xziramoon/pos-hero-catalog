@@ -15,9 +15,11 @@ const config = require('./config');
 const { createOutbox } = require('./outbox');
 const { createClient } = require('./client');
 const { createSessionManager } = require('./session');
+const { composeReceiptPng } = require('./receipt-frame');
 
 const MAX_QR_PER_BATCH = 3;
 const SEND_EVERY_MS = 5000;
+const MAX_IMAGE_BYTES = 700 * 1024; // ตรงกับเพดานฝั่ง Worker
 
 let ctx = null;     // { app, renderQr(c) → Promise<Buffer>, log(line), ipcMain?, BrowserWindow?, onChange? }
 let cfg = config.normalizeConfig(null);
@@ -78,6 +80,31 @@ async function partForBills(bills, opts) {
   return out;
 }
 
+// ใบเสร็จที่ POS พิมพ์เป็นภาพ (จาก bill-source คนละช่องกับ partForBills) — อัปโหลดเฉพาะเมื่อมีสมาชิกยืนยันอยู่
+// image = ผลจาก receipt-image.readReceiptImage + capturedAt (เวลาไฟล์)
+async function onReceiptImage(image) {
+  if (!wantsBills()) return { sent: false, reason: 'off' };
+  if (!image || !image.hash) return { sent: false, reason: 'no_image' };
+  // ใส่กรอบก่อน consume: ทำรูปไม่ได้ = การยืนยันยังอยู่
+  let png = null; try { png = composeReceiptPng(image, { branch: cfg.branch }); } catch (e) { log('frame failed: ' + (e && e.message)); }
+  if (!png) return { sent: false, reason: 'no_frame' };
+  if (png.length > MAX_IMAGE_BYTES) { log(`receipt image too big (${png.length} bytes) → skip`); return { sent: false, reason: 'too_big' }; }
+  const sess = sessions ? sessions.consume({ billAt: image.capturedAt }) : null;
+  if (!sess) return { sent: false, reason: 'no_member' };
+  const now = Date.now(), billNo = 'IMG-' + image.hash; // ไม่อ่านเลขบิลจากภาพ: ใช้ hash ของภาพแทน (บิลเดียวกัน = เลขเดียวกัน)
+  const r = core.receiptForBill(receiptMap, { branch: cfg.branch, billNo, now });
+  receiptMap = r.map;
+  writeJson(mapFile, receiptMap);
+  outbox.enqueue({ kind: 'image', receiptId: r.receiptId, branch: cfg.branch, billNo, posId: cfg.posId || null, issuedAt: Math.round(image.capturedAt || now), image: png.toString('base64'), sessionId: sess.sessionId });
+  lastReceipt = { receiptId: r.receiptId, url: null, reused: r.reused, mismatch: false, total: null, at: now };
+  log(`receipt image ${r.receiptId} → member ${sess.nickname} (session ${sess.sessionId})`);
+  kick(); changed();
+  return { sent: true };
+}
+
+// ตัวช่วยคัดลอกไฟล์บิล (ติดตั้งจากหน้าตั้งค่าเซียมซี) ทำงานอยู่ไหม — ไม่รู้ = null
+function helperOk() { try { return ctx && typeof ctx.billHelperOk === 'function' ? !!ctx.billHelperOk() : null; } catch (e) { return null; } }
+
 // ---- ส่งคิวขึ้น Worker ----
 async function drain() {
   if (sending || !outbox || !client || !cfg.enabled) return;
@@ -109,7 +136,7 @@ function kick() { setTimeout(() => { drain().catch(() => {}); }, 50); }
 function getState() {
   const ready = config.readiness(cfg);
   const { shopKey, ...rest } = cfg;
-  return { config: { ...rest, hasShopKey: !!shopKey }, ready: ready.ready, missing: ready.missing, pending: outbox ? outbox.size() : 0, lastSend, lastReceipt, lastMember, session: sessions ? sessions.state() : null, phoneHotkey: { active: phoneKey, error: phoneKeyError } };
+  return { config: { ...rest, hasShopKey: !!shopKey }, ready: ready.ready, missing: ready.missing, helperOk: helperOk(), pending: outbox ? outbox.size() : 0, lastSend, lastReceipt, lastMember, session: sessions ? sessions.state() : null, phoneHotkey: { active: phoneKey, error: phoneKeyError } };
 }
 
 // next.shopKey: undefined/'' = คงค่าเดิม (หน้าตั้งค่าไม่ส่ง key เดิมกลับไปแสดง)
@@ -209,7 +236,8 @@ function openSettings() {
 function trayItems() {
   const s = cfg.enabled ? (config.readiness(cfg).ready ? 'เปิด' : 'ตั้งค่าไม่ครบ') : 'ปิด';
   const p = outbox && outbox.size() ? ` · ค้างส่ง ${outbox.size()}` : '';
-  const items = [{ label: `🪪 สมาชิก LINE: ${s}${p}`, click: () => { try { openSettings(); } catch (e) { /* ignore */ } } }];
+  const h = cfg.enabled && helperOk() === false ? ' · ตัวอ่านบิลไม่ทำงาน' : '';
+  const items = [{ label: `🪪 สมาชิก LINE: ${s}${p}${h}`, click: () => { try { openSettings(); } catch (e) { /* ignore */ } } }];
   if (cfg.enabled && cfg.displayConfirm && config.readiness(cfg).ready) items.push({ label: `📞 พิมพ์เบอร์สมาชิก${phoneKey ? ' (' + phoneKey + ')' : ''}`, click: () => { try { openPhonePrompt(); } catch (e) { /* ignore */ } } });
   const st = sessions ? sessions.state() : null;
   if (st && st.phase === 'confirmed') items.push({ label: `❌ ยกเลิกสมาชิกที่ยืนยันไว้ (คุณ ${st.nickname})`, click: () => { cancelSession(); } });
@@ -259,4 +287,4 @@ function init(context) {
 
 function shutdown() { try { if (ctx && ctx.globalShortcut && phoneKey) ctx.globalShortcut.unregister(phoneKey); } catch (e) { /* ignore */ } try { closePhonePrompt(); } catch (e) { /* ignore */ } try { if (sessions) sessions.shutdown(); } catch (e) { /* ignore */ } try { if (sendTimer) clearInterval(sendTimer); if (outbox) outbox.flush(); } catch (e) { /* ignore */ } }
 
-module.exports = { init, shutdown, wantsBills, partForBills, onCart, cancelSession, openPhonePrompt, submitPhone, trayItems, openSettings, getState, applyConfig, _drain: drain, _sessions: () => sessions };
+module.exports = { init, shutdown, wantsBills, partForBills, onReceiptImage, onCart, cancelSession, openPhonePrompt, submitPhone, trayItems, openSettings, getState, applyConfig, _drain: drain, _sessions: () => sessions };
