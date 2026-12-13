@@ -228,6 +228,34 @@ try {
   check('หน้า LIFF', page.ok && html.includes('1234567890-TestLiff') && html.includes('static.line-scdn.net/liff'));
   check('หน้า LIFF มีหน้า "สมาชิก" (เบอร์โทร)', html.includes("r.name === 'me'") && html.includes('/member/api/register') && html.includes('type="tel"'));
   check('path อื่น = 404', (await fetch(BASE + '/nope')).status === 404);
+
+  // ---- ใบเสร็จแบบรูป ----
+  const PNG = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.alloc(400 * 1024, 7)]); // ใหญ่กว่าเพดาน body เดิม (256 KB)
+  await post('/member/admin/push', { cap: 1000 }, { 'X-Admin-Key': ADMIN });
+  const si = (await shop('/member/api/sessions', { posId: 'img1' })).j;
+  await confirm(si.sessionId, 'tok-A');
+  const imgBill = { kind: 'image', receiptId: 'W-IMG-AAAA1111BBBB2222-ABC234', branch: 'W', billNo: 'IMG-AAAA1111BBBB2222', issuedAt: Date.now(), image: PNG.toString('base64'), sessionId: si.sessionId };
+  const pbi = pushes.length;
+  const ri = (await shop('/member/api/receipts', imgBill)).j;
+  check('บิลรูป → ผูก + push', ri.member && ri.member.bound && ri.member.pushed && pushes.length === pbi + 1, ri);
+  const msg = pushes[pushes.length - 1].body.messages[0];
+  check('push เป็นข้อความรูป', msg.type === 'image' && /\/member\/img\/[A-Z2-9]{24}\.png$/.test(msg.originalContentUrl) && msg.previewImageUrl === msg.originalContentUrl, msg);
+  const imgPath = new URL(msg.originalContentUrl || BASE).pathname;
+  const got1 = await fetch(BASE + imgPath);
+  check('เปิดรูปได้ ไบต์ตรง', got1.status === 200 && got1.headers.get('content-type') === 'image/png' && Buffer.from(await got1.arrayBuffer()).equals(PNG), got1.status);
+  check('คีย์มั่ว = 404', (await fetch(BASE + '/member/img/' + 'A'.repeat(24) + '.png')).status === 404);
+  const ri2 = (await shop('/member/api/receipts', imgBill)).j;
+  check('ส่งซ้ำ (outbox) = ใบเดิม ไม่ push ซ้ำ รูปยังอยู่', ri2.existing === true && pushes.length === pbi + 1 && (await fetch(BASE + imgPath)).status === 200, ri2);
+  const ri3 = (await shop('/member/api/receipts', { ...imgBill, receiptId: 'W-IMG-CCCC-ABC234', billNo: 'IMG-CCCC', sessionId: 'ZZZZZZZZZZ' })).j;
+  check('session ใช้ไม่ได้ → ไม่ผูก ไม่ push', ri3.member && ri3.member.bound === false && pushes.length === pbi + 1, ri3);
+  const ci = await claim(imgBill.receiptId, 'tok-A');
+  check('เจ้าของเปิดใบเสร็จรูปได้', ci.j.status === 'claimed' && ci.j.receipt.kind === 'image' && ci.j.receipt.imageKey && ci.j.receipt.total === null, ci.j);
+  check('คนอื่น = taken', (await claim(imgBill.receiptId, 'tok-D')).j.status === 'taken');
+  const mine2 = await (await post('/member/api/my-receipts', { idToken: 'tok-A' })).json();
+  const mi = (mine2.receipts || []).find((r) => r.receiptId === imgBill.receiptId);
+  check('ใบเสร็จของฉันมีบิลรูป (ไม่มียอด)', mi && mi.image === true && mi.total === null && !mi.review, mine2);
+  check('body ใหญ่ที่เส้นทางอื่น = 413', (await post('/member/api/claim', { x: 'a'.repeat(300 * 1024) })).status === 413);
+  check('หน้า LIFF รองรับใบเสร็จรูป', html.includes('/member/img/') && html.includes('ดูรูป'));
 } catch (e) {
   failed++; console.log('FAIL', e && e.stack);
 } finally {
