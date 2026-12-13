@@ -8,12 +8,17 @@ param(
     [int]$Port = 0,                 # 0 = ใช้ค่าใน config.json (ไม่มี = 9100)
     [string]$RealPrinter = '',      # ว่าง = อ่านจาก config.json
     [string]$SinkDir = '',          # เทสต์เท่านั้น: เขียนงานเป็นไฟล์แทนส่งเครื่องพิมพ์
-    [int]$RunSeconds = 0            # 0 = ทำงานตลอด
+    [int]$RunSeconds = 0,           # 0 = ทำงานตลอด
+    [int]$HoldSeconds = 10          # กักบิลรอคำตอบจาก POS Hero นานสุด แล้วพิมพ์เอง
 )
 
 $ErrorActionPreference = 'Stop'
 $queue = Join-Path $Dir 'queue'
-New-Item -ItemType Directory -Force -Path $queue | Out-Null
+$heldDir = Join-Path $Dir 'held'          # บิลที่กักไว้ (สั่ง "ไม่พิมพ์")
+$verdictDir = Join-Path $Dir 'verdict'    # POS Hero ตอบ drop | print
+$copiesDir = Join-Path $Dir 'copies'      # สำเนางานที่ส่งผ่าน ให้ POS Hero อ่านบิล
+$armPath = Join-Path $Dir 'arm.json'      # คำสั่ง "บิลหน้าไม่พิมพ์" (ใช้ครั้งเดียว มีวันหมดอายุ)
+foreach ($d in $queue, $heldDir, $verdictDir, $copiesDir) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
 if ($SinkDir) { New-Item -ItemType Directory -Force -Path $SinkDir | Out-Null }
 $logPath = Join-Path $Dir 'relay.log'
 
@@ -76,8 +81,88 @@ function Add-Job([byte[]]$bytes) {
     Write-RelayLog "received $name size=$($bytes.Length)"
 }
 
+function Test-Armed {
+    try {
+        if (-not (Test-Path -LiteralPath $armPath)) { return $false }
+        $a = Get-Content -LiteralPath $armPath -Raw | ConvertFrom-Json
+        return [int64]$a.expiresAt -gt [DateTimeOffset]::Now.ToUnixTimeMilliseconds()
+    } catch { return $false }
+}
+
+# ดูแค่คำสั่ง ไม่ถอดภาพ: บิลของ POS = มีข้อมูลภาพแบบ GS 8 L และจบด้วยคำสั่งพิมพ์ GS ( L 02 00 30 32
+$latin = [Text.Encoding]::GetEncoding(28591)
+function Get-BillInfo([byte[]]$bytes) {
+    $s = $latin.GetString($bytes)
+    $g = $s.IndexOf("$([char]0x1d)8L", [StringComparison]::Ordinal)
+    if ($g -lt 0) { return $null }
+    $print = "$([char]0x1d)(L$([char]2)$([char]0)02"
+    if ($s.IndexOf($print, $g, [StringComparison]::Ordinal) -lt 0) { return $null }
+    # คำสั่งเปิดลิ้นชัก ESC p หาเฉพาะช่วงหัวก่อนข้อมูลภาพ (ในภาพอาจมีไบต์ตรงกันโดยบังเอิญ)
+    $d = $s.Substring(0, $g).IndexOf("$([char]0x1b)p", [StringComparison]::Ordinal)
+    if ($d -ge 0 -and $d + 5 -gt $g) { $d = -1 }
+    return @{ Drawer = $d }
+}
+
+function Get-Slice([byte[]]$bytes, [int]$from, [int]$count) {
+    $r = New-Object byte[] $count
+    [Array]::Copy($bytes, $from, $r, 0, $count)
+    return ,$r
+}
+
+# ปล่อยบิลที่กักให้พิมพ์: ตัดคำสั่งเปิดลิ้นชักออก (เปิดไปแล้วตอนกัก)
+function Release-Held($file, [string]$why) {
+    try {
+        $bytes = [IO.File]::ReadAllBytes($file.FullName)
+        $info = Get-BillInfo $bytes
+        if ($info -and $info.Drawer -ge 0) {
+            $ms = New-Object IO.MemoryStream
+            $ms.Write($bytes, 0, $info.Drawer)
+            $ms.Write($bytes, $info.Drawer + 5, $bytes.Length - $info.Drawer - 5)
+            $bytes = $ms.ToArray()
+        }
+        Add-Job $bytes
+        Remove-Item -LiteralPath $file.FullName -Force
+        Write-RelayLog "release $($file.BaseName): $why"
+    } catch { Write-RelayLog "release failed $($file.BaseName): $($_.Exception.Message)" }
+}
+
+function Receive-Job([byte[]]$bytes) {
+    $info = if (Test-Armed) { Get-BillInfo $bytes } else { $null }
+    if ($info) {
+        try {
+            $id = '{0:yyyyMMddHHmmssfff}' -f (Get-Date)
+            $tmp = Join-Path $heldDir "$id.tmp"
+            [IO.File]::WriteAllBytes($tmp, $bytes)
+            Move-Item -LiteralPath $tmp -Destination (Join-Path $heldDir "$id.job") -Force
+            Remove-Item -LiteralPath $armPath -Force
+            Write-RelayLog "held $id size=$($bytes.Length)"
+            if ($info.Drawer -ge 0) { Add-Job (Get-Slice $bytes $info.Drawer 5) }
+            return
+        } catch { Write-RelayLog "hold failed, printing: $($_.Exception.Message)" }
+    }
+    Add-Job $bytes
+    try { [IO.File]::WriteAllBytes((Join-Path $copiesDir ('{0:yyyyMMddHHmmssfff}-{1}.SPL' -f (Get-Date), $script:seq)), $bytes) } catch {}
+}
+
+function Resolve-Held {
+    foreach ($file in @(Get-ChildItem -LiteralPath $heldDir -Filter '*.job')) {
+        $vp = Join-Path $verdictDir "$($file.BaseName).txt"
+        $verdict = ''
+        if (Test-Path -LiteralPath $vp) { try { $verdict = ([string](Get-Content -LiteralPath $vp -Raw)).Trim() } catch {} }
+        if ($verdict -eq 'drop') {
+            Remove-Item -LiteralPath $file.FullName, $vp -Force
+            Write-RelayLog "dropped $($file.BaseName) (ส่งเข้า LINE แล้ว)"
+        } elseif ($verdict -eq 'print') {
+            Release-Held $file 'verdict print'
+            Remove-Item -LiteralPath $vp -Force
+        } elseif (((Get-Date) - $file.LastWriteTime).TotalSeconds -ge $HoldSeconds) {
+            Release-Held $file 'no answer'
+        }
+    }
+}
+
 $retryAt = [DateTime]::MinValue
-$sunk = 0
+$sunk = if ($SinkDir) { @(Get-ChildItem -LiteralPath $SinkDir -Filter '*.bin').Count } else { 0 }
 function Send-Queued {
     if ([DateTime]::Now -lt $script:retryAt) { return }
     foreach ($job in @(Get-ChildItem -LiteralPath $queue -Filter '*.job' | Sort-Object Name)) {
@@ -120,6 +205,9 @@ $listener = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, $Port)
 try { $listener.Start() } catch { Write-RelayLog "cannot listen on ${Port}: $($_.Exception.Message)"; exit 3 }
 Set-Content -LiteralPath (Join-Path $Dir 'pid.txt') -Value $PID -Encoding ASCII
 Write-RelayLog "listening on 127.0.0.1:$Port"
+# บิลที่กักค้างจากรอบก่อน (เครื่องดับ/ถูกปิด) = พิมพ์ออกมาเลย
+foreach ($f in @(Get-ChildItem -LiteralPath $heldDir -Filter '*.job')) { Release-Held $f 'left over from last run' }
+Get-ChildItem -LiteralPath $verdictDir -File | Remove-Item -Force
 
 $started = Get-Date
 $beatAt = [DateTime]::MinValue
@@ -128,13 +216,15 @@ try {
         if ([DateTime]::Now -ge $beatAt) {
             try { Set-Content -LiteralPath (Join-Path $Dir 'heartbeat.txt') -Value ([DateTimeOffset]::Now.ToUnixTimeMilliseconds()) -Encoding ASCII } catch {}
             $beatAt = [DateTime]::Now.AddSeconds(1)
+            try { Get-ChildItem -LiteralPath $copiesDir -Filter '*.SPL' | Where-Object { ((Get-Date) - $_.LastWriteTime).TotalMinutes -gt 30 } | Remove-Item -Force } catch {}
         }
         if ($listener.Pending()) {
             $bytes = Read-Job ($listener.AcceptTcpClient())
-            if ($bytes.Length -gt 0) { Add-Job $bytes }
+            if ($bytes.Length -gt 0) { Receive-Job $bytes }
         } else {
             Start-Sleep -Milliseconds 40
         }
+        try { Resolve-Held } catch { Write-RelayLog "held check: $($_.Exception.Message)" }
         Send-Queued
         if ($RunSeconds -gt 0 -and ((Get-Date) - $started).TotalSeconds -ge $RunSeconds) { break }
     }

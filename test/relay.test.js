@@ -28,6 +28,75 @@ const send = (port, buf, host = '127.0.0.1') => new Promise((res, rej) => {
 });
 const sunk = () => (fs.existsSync(sink) ? fs.readdirSync(sink).filter((f) => f.endsWith('.bin')).sort().map((f) => fs.readFileSync(path.join(sink, f))) : []);
 
+
+// ---- กักบิลตอนสั่ง "ไม่พิมพ์" ----
+const DRAWER = Buffer.from('1b700032c8', 'hex');
+const bill = (seed) => Buffer.concat([Buffer.from('1b3d01', 'hex'), DRAWER, Buffer.from('1d384c', 'hex'), Buffer.alloc(400, seed), Buffer.from('1d284c02003032', 'hex'), Buffer.from('1b4a00', 'hex')]);
+const noDrawer = (b) => Buffer.concat([b.subarray(0, 3), b.subarray(8)]);
+async function holdTests() {
+  const hroot = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-hold-'));
+  const hdir = path.join(hroot, 'relay'), hsink = path.join(hroot, 'sink');
+  const port = await freePort();
+  const start = () => spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-Dir', hdir, '-Port', String(port), '-SinkDir', hsink, '-HoldSeconds', '3', '-RunSeconds', '90'], { stdio: 'ignore' });
+  const out = () => (fs.existsSync(hsink) ? fs.readdirSync(hsink).filter((f) => f.endsWith('.bin')).sort().map((f) => fs.readFileSync(path.join(hsink, f))) : []);
+  const list = (sub, ext) => (fs.existsSync(path.join(hdir, sub)) ? fs.readdirSync(path.join(hdir, sub)).filter((f) => f.endsWith(ext)) : []);
+  const arm = (ms = 60000) => fs.writeFileSync(path.join(hdir, 'arm.json'), JSON.stringify({ expiresAt: Date.now() + ms }));
+  const armed = () => fs.existsSync(path.join(hdir, 'arm.json'));
+  const verdict = (file, v) => { fs.mkdirSync(path.join(hdir, 'verdict'), { recursive: true }); fs.writeFileSync(path.join(hdir, 'verdict', file.replace(/\.job$/, '.txt')), v); };
+  let child = start();
+  try {
+    await until(() => fs.existsSync(path.join(hdir, 'heartbeat.txt')), 'heartbeat', 30000);
+
+    // ไม่สั่ง: ส่งผ่าน + มีสำเนาให้ POS Hero อ่าน
+    await send(port, bill(1));
+    await until(() => out().length === 1 && list('copies', '.SPL').length === 1, 'pass + copy');
+    assert.ok(out()[0].equals(bill(1)));
+
+    // สั่งไม่พิมพ์: ลิ้นชักเปิดทันที บิลถูกกัก ไม่มีสำเนาเพิ่ม ; drop = ไม่พิมพ์
+    arm();
+    await send(port, bill(2));
+    await until(() => out().length === 2 && list('held', '.job').length === 1, 'hold');
+    assert.ok(out()[1].equals(DRAWER), 'drawer must open at once');
+    assert.ok(!armed(), 'arm is one-shot');
+    assert.strictEqual(list('copies', '.SPL').length, 1, 'held job must not be copied');
+    verdict(list('held', '.job')[0], 'drop');
+    await until(() => list('held', '.job').length === 0, 'drop');
+    await sleep(400); assert.strictEqual(out().length, 2);
+
+    // print = พิมพ์ โดยไม่เปิดลิ้นชักซ้ำ
+    arm(); await send(port, bill(3));
+    await until(() => list('held', '.job').length === 1, 'hold 3');
+    verdict(list('held', '.job')[0], 'print');
+    await until(() => out().length === 4, 'print verdict');
+    assert.ok(out()[3].equals(noDrawer(bill(3))), 'released job = original minus drawer command');
+
+    // ไม่มีคำตอบ = พิมพ์เอง
+    arm(); await send(port, bill(4));
+    await until(() => out().length === 6, 'timeout print', 12000);
+    assert.ok(out()[5].equals(noDrawer(bill(4))));
+
+    // งานอื่น (ไม่ใช่บิลภาพ) ผ่านทันที และคำสั่งยังรอบิล ; คำสั่งหมดอายุ = ส่งผ่าน
+    arm(); await send(port, DRAWER);
+    await until(() => out().length === 7, 'non-bill pass');
+    assert.ok(armed(), 'non-bill job must not use up the arm');
+    arm(-1000); await send(port, bill(5));
+    await until(() => out().length === 8, 'expired arm');
+    assert.ok(out()[7].equals(bill(5)));
+
+    // ตัวส่งต่อดับขณะกักบิล → เปิดใหม่ต้องพิมพ์ออกมา
+    arm(); await send(port, bill(6));
+    await until(() => list('held', '.job').length === 1, 'hold 6');
+    child.kill(); await sleep(1000);
+    child = start();
+    await until(() => out().length >= 10 && list('held', '.job').length === 0, 'held job printed after restart', 30000);
+    assert.ok(out()[out().length - 1].equals(noDrawer(bill(6))));
+    console.log('relay hold: ok');
+  } finally {
+    child.kill(); await sleep(300);
+    fs.rmSync(hroot, { recursive: true, force: true });
+  }
+}
+
 (async () => {
   const port = await freePort();
   const child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-Dir', dir, '-Port', String(port), '-SinkDir', sink, '-RunSeconds', '60'], { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -67,4 +136,4 @@ const sunk = () => (fs.existsSync(sink) ? fs.readdirSync(sink).filter((f) => f.e
     await sleep(300);
     fs.rmSync(root, { recursive: true, force: true });
   }
-})().catch((e) => { console.error(e); process.exit(1); });
+})().then(holdTests).catch((e) => { console.error(e); process.exit(1); });
