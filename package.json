@@ -43,6 +43,7 @@
       "qrlock/**/*",
       "custdisplay/**/*",
       "member/**/*",
+      "relay/**/*",
       "renderer/**/*",
       "build/icon.ico",
       "build/tray.png",
@@ -59,7 +60,8 @@
       "fortune/job-watcher.ps1",
       "fortune/spool-capture.ps1",
       "fortune/spool-relay.ps1",
-      "custdisplay/pos-reader.ps1"
+      "custdisplay/pos-reader.ps1",
+      "relay/*.ps1"
     ],
     "publish": {
       "provider": "github",
