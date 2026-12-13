@@ -15,6 +15,20 @@ for (const code of scripts) new vm.Script(code, { filename: 'display.html' }); /
 assert.ok(html.includes('PosHeroDisplay'), 'page must detect the display app user agent');
 assert.ok(/window\.posDisplayIdle\s*=/.test(html), 'page must expose window.posDisplayIdle for the app updater');
 
+// กล่องสมาชิก LINE: ต้องมีอยู่จริงในหน้า (หลัง #app เพราะ CSS ใช้ #app~#mo) ไม่งั้น MO() ออกเงียบ ๆ และ QR ไม่ขึ้นจอ
+{
+  const body = html.slice(html.indexOf('<body'), html.indexOf('<script'));
+  const ids = [...body.matchAll(/<[a-z]+[^>]*\sid="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(ids.indexOf('mo') > ids.indexOf('app'), 'member box <div id="mo"> must exist after #app');
+  const els = {};
+  ids.forEach((id) => { els[id] = { id, innerHTML: '', className: '', style: {} }; });
+  const moCode = scripts[scripts.length - 1].match(/var MOT=null;function MO\(m\)\{[\s\S]*?hideAfterMs\)\}/)[0];
+  const sandbox = vm.createContext({ document: { getElementById: (id) => els[id] || null }, clearTimeout: () => {}, setTimeout: () => 0, placeMO: () => {}, MOS: null });
+  vm.runInContext(moCode + "\nMO({ type: 'member', state: 'confirmed' });", sandbox);
+  assert.ok(els.mo.innerHTML.includes('ส่งเข้า LINE'), 'member message must be rendered into the box');
+  assert.ok(els.mo.className.includes('on'), 'member box must be visible');
+}
+
 const main = scripts[scripts.length - 1];
 const start = main.indexOf('var ADS=(function(){');
 const end = main.indexOf('var NEW=(function(){');
