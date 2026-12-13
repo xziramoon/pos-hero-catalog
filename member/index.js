@@ -23,6 +23,7 @@ const MAX_QR_PER_BATCH = 3;
 const SEND_EVERY_MS = 5000;
 const RELAY_POLL_MS = 200;
 const ARM_MS = 10 * 60 * 1000;   // คำสั่ง "ไม่พิมพ์" ค้างได้นานสุด (ปกติถูกยกเลิกพร้อมการยืนยันก่อนถึง)
+const QUIET_AFTER_DROP_MS = 4000;
 const PUSH_WAIT_MS = 7000;       // รอ LINE ตอบรับก่อนตัดสินว่าพิมพ์ (ต้องสั้นกว่าที่ตัวส่งต่อกักไว้)
 const MAX_IMAGE_BYTES = 700 * 1024; // ตรงกับเพดานฝั่ง Worker
 
@@ -45,6 +46,7 @@ let noPaperFor = null;           // sessionId ที่แคชเชียร�
 let paperlessSession = null;     // กำลังส่งบิลที่กักไว้ของ session นี้ → จอบอก "ไม่พิมพ์กระดาษ"
 const waiters = new Map();       // receiptId → resolve(ผล member จาก Worker | null)
 let noPaperKey = '', noPaperKeyError = null;
+let quietUntil = 0;              // บิลเพิ่งถูกทิ้ง: งานลิ้นชักของบิลนั้นอาจถูกเห็นทีหลัง
 
 function log(line) { try { if (ctx && ctx.log) ctx.log('[member] ' + line); else console.log('[member] ' + line); } catch (e) { /* ignore */ } }
 function changed() { try { if (ctx && ctx.onChange) ctx.onChange(); } catch (e) { /* ignore */ } try { if (settingsWin && !settingsWin.isDestroyed()) settingsWin.webContents.send('member:state', getState()); } catch (e) { /* ignore */ } }
@@ -125,6 +127,9 @@ function relayInfo() {
 
 function dropNoPaper() { noPaperFor = null; try { if (relay) relay.disarm(); } catch (e) { /* ignore */ } }
 
+// บิลนี้ไม่พิมพ์กระดาษ = เซียมซี/ตัดกระดาษต้องไม่พิมพ์ด้วย (ร้านส่งคำสั่งเปิดลิ้นชักเป็นงานแยก ตัวเฝ้าคิวจึงเห็นแม้บิลถูกกัก)
+function skipPrint() { return !!noPaperFor || Date.now() < quietUntil; }
+
 // สั่ง/ยกเลิก "บิลนี้ไม่พิมพ์" — ใช้ได้เฉพาะตอนมีสมาชิกยืนยันแล้วและตัวส่งต่อทำงาน
 function setNoPaper(on) {
   const st = sessions ? sessions.state() : null;
@@ -178,7 +183,8 @@ async function decideHeld(buf) {
     if (q.sent) { const member = await waitForPush(q.receiptId); pushed = !!(member && member.pushed === true); }
     else log('held bill not sent: ' + q.reason);
   } finally { paperlessSession = null; noPaperFor = null; }
-  if (!pushed) overlay({ state: 'printed', hideAfterMs: 8000 });
+  if (pushed) quietUntil = Date.now() + QUIET_AFTER_DROP_MS;
+  else overlay({ state: 'printed', hideAfterMs: 8000 });
   return pushed ? 'drop' : 'print';
 }
 
@@ -391,7 +397,7 @@ function init(context) {
     client, getConfig: () => cfg, log,
     showOverlay: (m) => { try { onSessionOverlay(m); } catch (e) { /* ignore */ } }
   });
-  noPaperFor = null; paperlessSession = null; waiters.clear();
+  noPaperFor = null; paperlessSession = null; quietUntil = 0; waiters.clear();
   relay = createRelayClient({ dir: ctx.relayDir || path.join(process.env.LOCALAPPDATA || dir, 'PosHero', 'relay'), decide: decideHeld, log });
   relay.disarm(); // คำสั่งค้างจากรอบก่อนใช้ไม่ได้แล้ว
   relayInstalled = relay.installed();
@@ -423,4 +429,4 @@ function init(context) {
 
 function shutdown() { try { if (relayTimer) clearInterval(relayTimer); dropNoPaper(); if (ctx && ctx.globalShortcut && noPaperKey) ctx.globalShortcut.unregister(noPaperKey); } catch (e) { /* ignore */ } try { if (ctx && ctx.globalShortcut && phoneKey) ctx.globalShortcut.unregister(phoneKey); } catch (e) { /* ignore */ } try { closePhonePrompt(); } catch (e) { /* ignore */ } try { if (sessions) sessions.shutdown(); } catch (e) { /* ignore */ } try { if (sendTimer) clearInterval(sendTimer); if (outbox) outbox.flush(); } catch (e) { /* ignore */ } }
 
-module.exports = { init, shutdown, wantsBills, partForBills, onReceiptImage, setNoPaper, relayInfo, onCart, cancelSession, openPhonePrompt, submitPhone, trayItems, openSettings, getState, applyConfig, _drain: drain, _sessions: () => sessions };
+module.exports = { init, shutdown, wantsBills, partForBills, onReceiptImage, setNoPaper, skipPrint, relayInfo, onCart, cancelSession, openPhonePrompt, submitPhone, trayItems, openSettings, getState, applyConfig, _drain: drain, _sessions: () => sessions };

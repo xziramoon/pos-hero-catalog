@@ -149,6 +149,7 @@ async function handleBatch(evts) {
   const ids = evts.map((e) => e.id).join(',');
   log(`# batch jobs [${ids}] ${evts.map((e) => '"' + e.doc + '"').join(' + ')} → ${slipCount ? slipCount + ' slip + cut' : 'cut'}`);
   if (!actions.some((a) => a !== 'skip')) return;
+  if (memberSkipsPrint()) { log(`# no paper: jobs [${ids}] skipped (no slip, no cut)`); return; }
 
   if (slipCount > 0) {
     try {
@@ -198,6 +199,7 @@ async function handleBatch(evts) {
 
 // ---------- ระบบสมาชิก LINE (ctx.member จาก main.js) — พังต้องไม่กระทบเซียมซี/การตัดกระดาษ ----------
 function memberWants() { try { return !!(ctx && ctx.member && ctx.member.wantsBills()); } catch (e) { return false; } }
+function memberSkipsPrint() { try { return !!(ctx && ctx.member && ctx.member.skipPrint && ctx.member.skipPrint()); } catch (e) { return false; } }
 function couponWantsBills() { return !!(coupon && couponStore && settings.couponEnabled && billSrc && settings.billReadEnabled); }
 
 // ใบเสร็จแบบภาพ → ระบบสมาชิกโดยตรง (ไม่ผ่าน handleBatch: ไม่เกี่ยวกับโหมดเซียมซี/การตัดกระดาษ) ; สมาชิกปิด = ไม่ถอดภาพเลย

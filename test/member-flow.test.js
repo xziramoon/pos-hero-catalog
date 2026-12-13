@@ -446,6 +446,42 @@ const run = async (name, fn) => { await fn(); n++; console.log('PASS ' + name); 
     assert.strictEqual(await holdJob(dir, '004', rasterJob(0x43)), 'drop');
   });
 
+  // ร้านจริง: คำสั่งเปิดลิ้นชักมาเป็นงานแยกก่อนบิล → ตัวเฝ้าคิวเห็นเป็นงาน "document" อีกงาน
+  await run('ไม่พิมพ์: โหมดเซียมซีต้องไม่พิมพ์สลิป/ตัดกระดาษให้งานของบิลนั้น ; ยกเลิกแล้วกลับมาปกติ', async () => {
+    const dir = setup({ memberCfg: MEMBER_DISPLAY }); installRelay(dir);
+    await member.submitPhone('0812345678', { noPaper: true });
+    await batch(['document']);
+    assert.strictEqual(sent.length, 0, 'no slip, no cut while this sale is paperless');
+    member.setNoPaper(false);
+    await batch(['document']);
+    assert.strictEqual(sent.length, 1); assert.ok(endsWithCut(sent[0]));
+    // ตัวเฝ้าคิวเห็นงานลิ้นชักช้ากว่าที่บิลถูกทิ้งไปแล้ว ก็ยังต้องไม่พิมพ์
+    sent.length = 0;
+    await member.submitPhone('0812345678', { noPaper: true });
+    assert.strictEqual(await holdJob(dir, '005', rasterJob(0x46)), 'drop');
+    await batch(['document']);
+    assert.strictEqual(sent.length, 0, 'late drawer job of a dropped bill');
+  });
+
+  await run('ไม่พิมพ์ไม่สำเร็จ (ต้องพิมพ์แทน) → ตัดกระดาษให้ตามปกติ', async () => {
+    const dir = setup({ memberCfg: MEMBER_DISPLAY }); installRelay(dir);
+    await member.submitPhone('0812345678', { noPaper: true }); pushOk = false;
+    assert.strictEqual(await holdJob(dir, '006', rasterJob(0x47)), 'print');
+    await batch(['document']);
+    assert.strictEqual(sent.length, 1); assert.ok(endsWithCut(sent[0]));
+  });
+
+  await run('ไม่พิมพ์: relay.log บอกว่า POS Hero สั่ง/ยกเลิกเมื่อไร', async () => {
+    const dir = setup({ memberCfg: MEMBER_DISPLAY }); installRelay(dir);
+    const logText = () => { try { return fs.readFileSync(path.join(rdir(dir), 'relay.log'), 'utf8'); } catch (e) { return ''; } };
+    member.cancelSession();
+    assert.strictEqual(logText(), '', 'nothing to cancel = no line');
+    await member.submitPhone('0812345678', { noPaper: true });
+    assert.ok(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d POS Hero: สั่งไม่พิมพ์บิลหน้า\r\n$/.test(logText()), JSON.stringify(logText()));
+    member.setNoPaper(false);
+    assert.ok(/POS Hero: ยกเลิกคำสั่งไม่พิมพ์\r\n$/.test(logText()), JSON.stringify(logText()));
+  });
+
   await run('ปุ่มติดตั้ง/คืนค่าตัวส่งต่อ: สคริปต์ต้องถูกรันจริง แม้โฟลเดอร์มีเว้นวรรค ภาษาไทย และ \'', async () => {
     if (process.platform !== 'win32') return;
     const scripts = fs.mkdtempSync(path.join(os.tmpdir(), "relay ปุ่ม a'b-"));

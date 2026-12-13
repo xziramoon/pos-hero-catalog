@@ -22,6 +22,15 @@ function createRelayClient({ dir, decide, answerMs = 8000, now = Date.now, log =
     fs.renameSync(file + '.tmp', file);
   }
 
+  // จดลง relay.log ไฟล์เดียวกับตัวส่งต่อ: เห็นได้ว่าคำสั่งมาก่อนหรือหลังงานพิมพ์
+  function note(text) {
+    try {
+      const d = new Date(now()), p = (n) => String(n).padStart(2, '0');
+      const at = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+      fs.appendFileSync(path.join(dir, 'relay.log'), `${at} POS Hero: ${text}\r\n`);
+    } catch (e) { /* จดไม่ได้ไม่เป็นไร */ }
+  }
+
   function answer(id, verdict) {
     try { writeAtomic(path.join(dir, 'verdict', id + '.txt'), verdict); log(`held ${id} → ${verdict}`); } catch (e) { log(`verdict ${id} failed: ${e.message}`); }
   }
@@ -43,9 +52,9 @@ function createRelayClient({ dir, decide, answerMs = 8000, now = Date.now, log =
     heartbeatFile: () => path.join(dir, 'heartbeat.txt'),
     arm(ms) {
       if (!alive()) return false;
-      try { writeAtomic(armPath, JSON.stringify({ expiresAt: now() + ms })); return true; } catch (e) { log('arm failed: ' + e.message); return false; }
+      try { writeAtomic(armPath, JSON.stringify({ expiresAt: now() + ms })); note('สั่งไม่พิมพ์บิลหน้า'); return true; } catch (e) { log('arm failed: ' + e.message); return false; }
     },
-    disarm() { try { fs.unlinkSync(armPath); } catch (e) { /* ไม่มีคำสั่งค้าง */ } },
+    disarm() { try { fs.unlinkSync(armPath); note('ยกเลิกคำสั่งไม่พิมพ์'); } catch (e) { /* ไม่มีคำสั่งค้าง */ } },
     armed() { try { return JSON.parse(fs.readFileSync(armPath, 'utf8')).expiresAt > now(); } catch (e) { return false; } },
     poll() {
       let names; try { names = fs.readdirSync(path.join(dir, 'held')).filter((n) => n.endsWith('.job')); } catch (e) { return; }
