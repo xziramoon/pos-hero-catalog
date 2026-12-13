@@ -146,11 +146,15 @@ export class Member {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       r.receiptId, r.branch, r.billNo, r.posId, r.issuedAt, r.billDate, JSON.stringify(r.items), r.subtotal, r.discount, r.total, r.payment, r.received, r.change, r.rawText, r.mismatch ? 1 : 0, now);
     }
-    if (r.image && !existing) this.sql.exec('INSERT OR IGNORE INTO receipt_images (receipt_id, image_key, png_base64, created_at) VALUES (?, ?, ?, ?)', receiptId, newId(24), r.image, now);
+    // เก็บรูปก่อนผูก (ข้อความที่ส่งต้องอ้างคีย์รูป) ; บิลเดิมที่รูปถูกลบไปแล้วและยังไม่มีเจ้าของ = ใส่กลับ
+    if (r.image) {
+      this.sql.exec('INSERT OR IGNORE INTO receipt_images (receipt_id, image_key, png_base64, created_at) VALUES (?, ?, ?, ?)', receiptId, newId(24), r.image, now);
+      this.sql.exec('UPDATE receipt_images SET png_base64 = ?, created_at = ? WHERE receipt_id = ? AND png_base64 IS NULL AND receipt_id IN (SELECT receipt_id FROM receipts WHERE claimed_by IS NULL)', r.image, now, receiptId);
+    }
     const out = { receiptId, existing, mismatch: !!r.mismatch, member: null };
     if (r.sessionId) out.member = this.bindSession(r.sessionId, receiptId, r.branch, now);
-    // รูปเก็บเฉพาะบิลที่ผูกกับสมาชิกได้
-    if (r.image && !existing && !(out.member && out.member.bound)) this.sql.exec('UPDATE receipt_images SET png_base64 = NULL WHERE receipt_id = ?', receiptId);
+    // รูปเก็บเฉพาะบิลที่มีสมาชิกเป็นเจ้าของ
+    if (r.image) this.sql.exec('UPDATE receipt_images SET png_base64 = NULL WHERE receipt_id = ? AND receipt_id IN (SELECT receipt_id FROM receipts WHERE claimed_by IS NULL)', receiptId);
     this.maybePurge(now);
     return out;
   }

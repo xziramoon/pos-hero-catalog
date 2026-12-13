@@ -39,8 +39,6 @@ export function calcPoints({ total, payment, mismatch, status }, rules = {}) {
 const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : null);
 const numOrNull = (v) => (isNum(v) ? v : null);
 
-// ตรวจ + ทำความสะอาดบิลที่ POS Hero ส่งมา → { ok, receipt } หรือ { ok:false, error }
-// branch ต้องตรงกับ Shop Key ที่ใช้ (กันสาขาหนึ่งส่งบิลแทนอีกสาขา)
 export const MAX_IMAGE_BYTES = 700 * 1024;
 const IMAGE_B64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 
@@ -64,6 +62,8 @@ function clampIssuedAt(v, now) {
   return t > now + 10 * 60 * 1000 || t < now - 30 * DAY_MS ? now : t;
 }
 
+// ตรวจ + ทำความสะอาดบิลที่ POS Hero ส่งมา → { ok, receipt } หรือ { ok:false, error }
+// branch ต้องตรงกับ Shop Key ที่ใช้ (กันสาขาหนึ่งส่งบิลแทนอีกสาขา)
 export function validateReceipt(p, { keyBranch, now }) {
   if (!p || typeof p !== 'object') return { ok: false, error: 'bad_body' };
   const id = parseReceiptId(p.receiptId);

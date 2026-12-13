@@ -248,6 +248,12 @@ try {
   check('ส่งซ้ำ (outbox) = ใบเดิม ไม่ push ซ้ำ รูปยังอยู่', ri2.existing === true && pushes.length === pbi + 1 && (await fetch(BASE + imgPath)).status === 200, ri2);
   const ri3 = (await shop('/member/api/receipts', { ...imgBill, receiptId: 'W-IMG-CCCC-ABC234', billNo: 'IMG-CCCC', sessionId: 'ZZZZZZZZZZ' })).j;
   check('session ใช้ไม่ได้ → ไม่ผูก ไม่ push', ri3.member && ri3.member.bound === false && pushes.length === pbi + 1, ri3);
+  // บิลเดิมที่ครั้งแรกผูกไม่ได้ (รูปถูกลบ) ส่งมาใหม่พร้อมการยืนยันที่ใช้ได้ → ต้องได้รูป ไม่ใช่ "หมดอายุ"
+  const si2 = (await shop('/member/api/sessions', { posId: 'img2' })).j;
+  await confirm(si2.sessionId, 'tok-A');
+  const ri4 = (await shop('/member/api/receipts', { ...imgBill, receiptId: 'W-IMG-CCCC-DEF234', billNo: 'IMG-CCCC', sessionId: si2.sessionId })).j;
+  const msg4 = pushes[pushes.length - 1].body.messages[0];
+  check('บิลเดิมผูกได้ครั้งที่สอง → push เป็นรูปและเปิดได้', ri4.member && ri4.member.bound && msg4.type === 'image' && (await fetch(BASE + new URL(msg4.originalContentUrl).pathname)).status === 200, msg4);
   const ci = await claim(imgBill.receiptId, 'tok-A');
   check('เจ้าของเปิดใบเสร็จรูปได้', ci.j.status === 'claimed' && ci.j.receipt.kind === 'image' && ci.j.receipt.imageKey && ci.j.receipt.total === null, ci.j);
   check('คนอื่น = taken', (await claim(imgBill.receiptId, 'tok-D')).j.status === 'taken');
