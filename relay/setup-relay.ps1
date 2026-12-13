@@ -14,7 +14,9 @@ $Port = 9100
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin) {
     # ส่งโฟลเดอร์/ผู้ใช้ของคนที่ใช้งานจริงไปด้วย (บัญชีแอดมินอาจเป็นคนละบัญชี)
-    Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -PosPrinter `"$PosPrinter`" -Dir `"$Dir`" -User `"$User`""
+    try {
+        Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -PosPrinter `"$PosPrinter`" -Dir `"$Dir`" -User `"$User`""
+    } catch { Write-Host 'ต้องกด Yes ในหน้าต่างขอสิทธิ์ผู้ดูแล ลองกดปุ่มอีกครั้ง' -ForegroundColor Yellow; Read-Host 'กด Enter เพื่อปิด' }
     return
 }
 

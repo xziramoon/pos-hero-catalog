@@ -10,7 +10,9 @@ $TaskName = 'POS Hero Printer Relay'
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin) {
-    Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Dir `"$Dir`""
+    try {
+        Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Dir `"$Dir`""
+    } catch { Write-Host 'ต้องกด Yes ในหน้าต่างขอสิทธิ์ผู้ดูแล ลองกดปุ่มอีกครั้ง' -ForegroundColor Yellow; Read-Host 'กด Enter เพื่อปิด' }
     return
 }
 

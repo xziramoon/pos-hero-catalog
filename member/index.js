@@ -282,8 +282,11 @@ function runRelayScript(name) {
   const dir = ctx && ctx.relayScripts;
   if (!dir) return { ok: false, error: 'ไม่พบสคริปต์ติดตั้ง' };
   try {
-    const child = (ctx.spawn || require('child_process').spawn)('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, name)], { detached: true, stdio: 'ignore', windowsHide: false });
-    if (child && child.unref) child.unref();
+    // ห้ามใช้ detached: PowerShell ที่ไม่มีคอนโซลจะจบทันทีโดยไม่รันสคริปต์ → ให้ Start-Process เปิดหน้าต่างใหม่ที่มองเห็นแทน
+    const file = path.join(dir, name).replace(/'/g, "''");
+    const cmd = `Start-Process powershell.exe -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File "${file}"'`;
+    const child = (ctx.spawn || require('child_process').spawn)('powershell.exe', ['-NoProfile', '-Command', cmd], { stdio: 'ignore', windowsHide: true });
+    if (child && child.on) child.on('error', (e) => log('relay script failed: ' + e.message));
     return { ok: true };
   } catch (e) { return { ok: false, error: e && e.message }; }
 }
