@@ -28,7 +28,7 @@ assert.ok(/window\.posDisplayIdle\s*=/.test(html), 'page must expose window.posD
   assert.ok(els.mo.innerHTML.includes('ส่งเข้า LINE'), 'member message must be rendered into the box');
   assert.ok(els.mo.className.includes('on'), 'member box must be visible');
   // ไม่พิมพ์กระดาษ / ส่งไม่ได้จึงพิมพ์แทน
-  for (const [msg, words] of [[{ state: 'confirmed', noPaper: true }, 'ไม่พิมพ์กระดาษ'], [{ state: 'sent', noPaper: true }, 'ไม่พิมพ์กระดาษ'], [{ state: 'printed' }, 'พิมพ์ใบเสร็จให้แทน']]) {
+  for (const [msg, words] of [[{ state: 'confirmed', noPaper: true }, 'ไม่พิมพ์กระดาษ'], [{ state: 'sent', noPaper: true }, 'ไม่พิมพ์กระดาษ']]) {
     vm.runInContext('MO(' + JSON.stringify(msg) + ')', sandbox);
     assert.ok(els.mo.innerHTML.includes(words), JSON.stringify(msg));
   }

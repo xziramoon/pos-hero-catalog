@@ -821,7 +821,6 @@ try{new MutationObserver(function(){requestAnimationFrame(placeMO)}).observe(doc
 var MOT=null;function MO(m){var o=document.getElementById('mo');if(!o)return;clearTimeout(MOT);var s=m&&m.state,h='';
  if(s==='qr'&&m.url){try{var q=qrcode(0,'M');q.addData(m.url);q.make();h='<div class="q">'+q.createSvgTag({cellSize:4,margin:1,scalable:true})+'</div><div><div class="h">สมาชิก LINE</div><div class="s">สแกนด้วยแอป LINE<br>หรือบอกเบอร์โทร</div></div>'}catch(x){h=''}}
  else if(s==='confirmed')h='<div class="tk">✓</div><div><div class="nm">'+'ส่งเข้า LINE'+'</div>'+(m.noPaper?'<div class="s">ไม่พิมพ์กระดาษ</div>':'')+'</div>';
- else if(s==='printed')h='<div class="tk">🧾</div><div><div class="nm">พิมพ์ใบเสร็จให้แทน</div></div>';
  else if(s==='sending')h='<div class="tk">⏳</div><div><div class="nm">'+'กำลังส่งเข้า LINE'+'</div></div>';
  else if(s==='sent')h='<div class="tk">✓</div><div><div class="nm">'+'ส่งเข้า LINE แล้ว'+'</div><div class="s">'+(m.noPaper?'ไม่พิมพ์กระดาษ':'ขอบคุณค่ะ')+'</div></div>';
  else if(s==='queued')h='<div class="tk">✓</div><div><div class="nm">'+'บันทึกแล้ว'+'</div><div class="s">'+'ใบเสร็จจะเข้า LINE เมื่อเน็ตกลับมา'+'</div></div>';

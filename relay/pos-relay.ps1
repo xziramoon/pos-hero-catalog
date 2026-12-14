@@ -8,17 +8,17 @@ param(
     [int]$Port = 0,                 # 0 = ใช้ค่าใน config.json (ไม่มี = 9100)
     [string]$RealPrinter = '',      # ว่าง = อ่านจาก config.json
     [string]$SinkDir = '',          # เทสต์เท่านั้น: เขียนงานเป็นไฟล์แทนส่งเครื่องพิมพ์
-    [int]$RunSeconds = 0,           # 0 = ทำงานตลอด
-    [int]$HoldSeconds = 10          # กักบิลรอคำตอบจาก POS Hero นานสุด แล้วพิมพ์เอง
+    [int]$RunSeconds = 0            # 0 = ทำงานตลอด
 )
 
 $ErrorActionPreference = 'Stop'
 $queue = Join-Path $Dir 'queue'
-$heldDir = Join-Path $Dir 'held'          # บิลที่กักไว้ (สั่ง "ไม่พิมพ์")
-$verdictDir = Join-Path $Dir 'verdict'    # POS Hero ตอบ drop | print
-$copiesDir = Join-Path $Dir 'copies'      # สำเนางานที่ส่งผ่าน ให้ POS Hero อ่านบิล
-$armPath = Join-Path $Dir 'arm.json'      # คำสั่ง "บิลหน้าไม่พิมพ์" (ใช้ครั้งเดียว มีวันหมดอายุ)
-foreach ($d in $queue, $heldDir, $verdictDir, $copiesDir) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
+$savedDir = Join-Path $Dir 'saved'        # โหมดเก็บบิล: บิลที่ยังไม่พิมพ์ (20 ใบล่าสุด)
+$copiesDir = Join-Path $Dir 'copies'      # สำเนาให้ POS Hero อ่านบิล
+$savePath = Join-Path $Dir 'save.txt'     # POS Hero เขียนซ้ำทุกวินาทีขณะเปิดโหมดเก็บบิล
+$printPath = Join-Path $Dir 'print.txt'   # คำขอ "พิมพ์บิลล่าสุด"
+$OwnDoc = 'POS Hero Receipt'              # ชื่องานที่ตัวเฝ้าคิวของ POS Hero ข้าม (ไม่พิมพ์เซียมซี ไม่ตัด)
+foreach ($d in $queue, $savedDir, $copiesDir) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
 if ($SinkDir) { New-Item -ItemType Directory -Force -Path $SinkDir | Out-Null }
 $logPath = Join-Path $Dir 'relay.log'
 
@@ -53,11 +53,11 @@ public static class PosHeroRawPrint {
     [DllImport("winspool.drv", SetLastError = true)] static extern bool WritePrinter(IntPtr h, byte[] data, int count, out int written);
     [DllImport("winspool.drv", SetLastError = true)] static extern bool EndPagePrinter(IntPtr h);
     [DllImport("winspool.drv", SetLastError = true)] static extern bool EndDocPrinter(IntPtr h);
-    public static void Send(string printer, byte[] data) {
+    public static void Send(string printer, byte[] data, string doc) {
         IntPtr h;
         if (!OpenPrinterW(printer, out h, IntPtr.Zero)) throw new Win32Exception(Marshal.GetLastWin32Error());
         try {
-            var di = new DOCINFO(); di.pDocName = "document"; di.pDataType = "RAW"; // ชื่อเดียวกับที่ POS ส่ง ให้เซียมซี/ตัดกระดาษจับได้เหมือนเดิม
+            var di = new DOCINFO(); di.pDocName = doc; di.pDataType = "RAW"; // ปกติ "document" เหมือนที่ POS ส่ง ให้เซียมซี/ตัดกระดาษจับได้
             if (StartDocPrinterW(h, 1, di) == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
             try {
                 if (!StartPagePrinter(h)) throw new Win32Exception(Marshal.GetLastWin32Error());
@@ -72,21 +72,18 @@ public static class PosHeroRawPrint {
 }
 
 $seq = 0
-function Add-Job([byte[]]$bytes) {
+function Add-Job([byte[]]$bytes, [switch]$Own) {
     $script:seq++
     $name = '{0:yyyyMMddHHmmssfff}-{1:000000}' -f (Get-Date), $script:seq
+    if ($Own) { $name += '-own' }
     $tmp = Join-Path $queue "$name.tmp"
     [IO.File]::WriteAllBytes($tmp, $bytes)
     Move-Item -LiteralPath $tmp -Destination (Join-Path $queue "$name.job") -Force
     Write-RelayLog "received $name size=$($bytes.Length)"
 }
 
-function Test-Armed {
-    try {
-        if (-not (Test-Path -LiteralPath $armPath)) { return $false }
-        $a = Get-Content -LiteralPath $armPath -Raw | ConvertFrom-Json
-        return [int64]$a.expiresAt -gt [DateTimeOffset]::Now.ToUnixTimeMilliseconds()
-    } catch { return $false }
+function Test-Saving {
+    try { return (Test-Path -LiteralPath $savePath) -and ((Get-Date) - (Get-Item -LiteralPath $savePath).LastWriteTime).TotalSeconds -lt 5 } catch { return $false }
 }
 
 # ดูแค่คำสั่ง ไม่ถอดภาพ: บิลของ POS = มีข้อมูลภาพแบบ GS 8 L และจบด้วยคำสั่งพิมพ์ GS ( L 02 00 30 32
@@ -109,56 +106,52 @@ function Get-Slice([byte[]]$bytes, [int]$from, [int]$count) {
     return ,$r
 }
 
-# ปล่อยบิลที่กักให้พิมพ์: ตัดคำสั่งเปิดลิ้นชักออก (เปิดไปแล้วตอนกัก)
-function Release-Held($file, [string]$why) {
-    try {
-        $bytes = [IO.File]::ReadAllBytes($file.FullName)
-        $info = Get-BillInfo $bytes
-        if ($info -and $info.Drawer -ge 0) {
-            $ms = New-Object IO.MemoryStream
-            $ms.Write($bytes, 0, $info.Drawer)
-            $ms.Write($bytes, $info.Drawer + 5, $bytes.Length - $info.Drawer - 5)
-            $bytes = $ms.ToArray()
-        }
-        Add-Job $bytes
-        Remove-Item -LiteralPath $file.FullName -Force
-        Write-RelayLog "release $($file.BaseName): $why"
-    } catch { Write-RelayLog "release failed $($file.BaseName): $($_.Exception.Message)" }
-}
-
-function Receive-Job([byte[]]$bytes) {
-    $info = if (Test-Armed) { Get-BillInfo $bytes } else { $null }
-    if ($info) {
-        try {
-            $id = '{0:yyyyMMddHHmmssfff}' -f (Get-Date)
-            $tmp = Join-Path $heldDir "$id.tmp"
-            [IO.File]::WriteAllBytes($tmp, $bytes)
-            Move-Item -LiteralPath $tmp -Destination (Join-Path $heldDir "$id.job") -Force
-            Remove-Item -LiteralPath $armPath -Force
-            Write-RelayLog "held $id size=$($bytes.Length)"
-            if ($info.Drawer -ge 0) { Add-Job (Get-Slice $bytes $info.Drawer 5) }
-            return
-        } catch { Write-RelayLog "hold failed, printing: $($_.Exception.Message)" }
-    }
-    Add-Job $bytes
+function Add-Copy([byte[]]$bytes) {
     try { [IO.File]::WriteAllBytes((Join-Path $copiesDir ('{0:yyyyMMddHHmmssfff}-{1}.SPL' -f (Get-Date), $script:seq)), $bytes) } catch {}
 }
 
-function Resolve-Held {
-    foreach ($file in @(Get-ChildItem -LiteralPath $heldDir -Filter '*.job')) {
-        $vp = Join-Path $verdictDir "$($file.BaseName).txt"
-        $verdict = ''
-        if (Test-Path -LiteralPath $vp) { try { $verdict = ([string](Get-Content -LiteralPath $vp -Raw)).Trim() } catch {} }
-        if ($verdict -eq 'drop') {
-            Remove-Item -LiteralPath $file.FullName, $vp -Force
-            Write-RelayLog "dropped $($file.BaseName) (ส่งเข้า LINE แล้ว)"
-        } elseif ($verdict -eq 'print') {
-            Release-Held $file 'verdict print'
-            Remove-Item -LiteralPath $vp -Force
-        } elseif (((Get-Date) - $file.LastWriteTime).TotalSeconds -ge $HoldSeconds) {
-            Release-Held $file 'no answer'
+# เก็บบิล: ลิ้นชักเปิดเหมือนเดิม ตัวบิล (ตัดคำสั่งลิ้นชักออก) รอไว้จนกว่าจะขอพิมพ์
+function Save-Bill([byte[]]$bytes, [int]$drawer) {
+    $rest = $bytes
+    if ($drawer -ge 0) {
+        $ms = New-Object IO.MemoryStream
+        $ms.Write($bytes, 0, $drawer)
+        $ms.Write($bytes, $drawer + 5, $bytes.Length - $drawer - 5)
+        $rest = $ms.ToArray()
+    }
+    $script:seq++
+    $id = '{0:yyyyMMddHHmmssfff}-{1:000000}' -f (Get-Date), $script:seq
+    $tmp = Join-Path $savedDir "$id.tmp"
+    [IO.File]::WriteAllBytes($tmp, $rest)
+    Move-Item -LiteralPath $tmp -Destination (Join-Path $savedDir "$id.job") -Force
+    if ($drawer -ge 0) { Add-Job (Get-Slice $bytes $drawer 5) -Own }
+    Add-Copy $bytes
+    Write-RelayLog "saved $id size=$($bytes.Length)"
+    try { Get-ChildItem -LiteralPath $savedDir -Filter '*.job' | Sort-Object Name -Descending | Select-Object -Skip 20 | Remove-Item -Force } catch {}
+}
+
+function Receive-Job([byte[]]$bytes) {
+    if (Test-Saving) {
+        # คำสั่งเปิดลิ้นชักที่มาเป็นงานเดี่ยว: ติดชื่อ POS Hero ไม่ให้เซียมซี/ตัดกระดาษออกมา
+        if ($bytes.Length -le 16 -and $latin.GetString($bytes).Contains("$([char]0x1b)p")) { Add-Job $bytes -Own; return }
+        $info = Get-BillInfo $bytes
+        if ($info) {
+            try { Save-Bill $bytes $info.Drawer; return } catch { Write-RelayLog "save failed, printing: $($_.Exception.Message)" }
         }
     }
+    Add-Job $bytes
+    Add-Copy $bytes
+}
+
+function Invoke-PrintRequest {
+    if (-not (Test-Path -LiteralPath $printPath)) { return }
+    $fresh = ((Get-Date) - (Get-Item -LiteralPath $printPath).LastWriteTime).TotalSeconds -lt 10
+    Remove-Item -LiteralPath $printPath -Force
+    if (-not $fresh) { return }
+    $last = Get-ChildItem -LiteralPath $savedDir -Filter '*.job' | Sort-Object Name | Select-Object -Last 1
+    if (-not $last) { Write-RelayLog 'print request: nothing saved'; return }
+    Write-RelayLog "print request: $($last.BaseName)"
+    Add-Job ([IO.File]::ReadAllBytes($last.FullName))
 }
 
 $retryAt = [DateTime]::MinValue
@@ -172,7 +165,8 @@ function Send-Queued {
                 $script:sunk++
                 [IO.File]::WriteAllBytes((Join-Path $SinkDir ('{0:000000}.bin' -f $script:sunk)), $bytes)
             } else {
-                [PosHeroRawPrint]::Send($RealPrinter, $bytes)
+                $doc = if ($job.BaseName.EndsWith('-own')) { $OwnDoc } else { 'document' }
+                [PosHeroRawPrint]::Send($RealPrinter, $bytes, $doc)
             }
             Remove-Item -LiteralPath $job.FullName -Force
             Write-RelayLog "printed $($job.BaseName) size=$($bytes.Length)"
@@ -205,9 +199,7 @@ $listener = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, $Port)
 try { $listener.Start() } catch { Write-RelayLog "cannot listen on ${Port}: $($_.Exception.Message)"; exit 3 }
 Set-Content -LiteralPath (Join-Path $Dir 'pid.txt') -Value $PID -Encoding ASCII
 Write-RelayLog "listening on 127.0.0.1:$Port"
-# บิลที่กักค้างจากรอบก่อน (เครื่องดับ/ถูกปิด) = พิมพ์ออกมาเลย
-foreach ($f in @(Get-ChildItem -LiteralPath $heldDir -Filter '*.job')) { Release-Held $f 'left over from last run' }
-Get-ChildItem -LiteralPath $verdictDir -File | Remove-Item -Force
+try { Set-Content -LiteralPath (Join-Path $Dir 'version.txt') -Value 2 -Encoding ASCII } catch {}
 
 $started = Get-Date
 $beatAt = [DateTime]::MinValue
@@ -224,7 +216,7 @@ try {
         } else {
             Start-Sleep -Milliseconds 40
         }
-        try { Resolve-Held } catch { Write-RelayLog "held check: $($_.Exception.Message)" }
+        try { Invoke-PrintRequest } catch { Write-RelayLog "print request failed: $($_.Exception.Message)" }
         Send-Queued
         if ($RunSeconds -gt 0 -and ((Get-Date) - $started).TotalSeconds -ge $RunSeconds) { break }
     }

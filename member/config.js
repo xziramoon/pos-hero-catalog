@@ -15,7 +15,8 @@ const DEFAULTS = Object.freeze({
   displayConfirm: true,    // ลูกค้ายืนยันสมาชิกที่จอลูกค้า → บิลเข้าแชท LINE เอง (ต้องเปิดจอลูกค้าแสดงรายการ)
   printQr: false,          // พิมพ์ QR รับใบเสร็จท้ายบิล (ทางสำรอง ค่าเริ่มต้นปิด)
   displaySeconds: 60,
-  noPaperHotkey: 'Ctrl+Alt+N', // ปุ่มลัด "บิลนี้ไม่พิมพ์กระดาษ" (ต้องติดตั้งตัวส่งต่อ, '' = ปิด)
+  saveBills: false,        // เก็บบิลไว้ไม่พิมพ์จนกว่าจะกด (ต้องติดตั้งตัวส่งต่อ)
+  printBillHotkey: 'Ctrl+Alt+R', // ปุ่มลัด "พิมพ์บิลล่าสุด" ('' = ปิด)
   phoneHotkey: 'Ctrl+Alt+P' // ปุ่มลัดเปิดช่องพิมพ์เบอร์โทรสมาชิกที่เคาน์เตอร์ ('' = ปิด)
 });
 
@@ -52,7 +53,7 @@ function normalizeConfig(c) {
   const str = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
   const url = str(o.workerUrl, 300).replace(/\/+$/, '');
   const secs = Number(o.displaySeconds);
-  const hk = o.noPaperHotkey === undefined ? { ok: true, accelerator: DEFAULTS.noPaperHotkey } : normalizeHotkey(o.noPaperHotkey);
+  const hk = o.printBillHotkey === undefined ? { ok: true, accelerator: DEFAULTS.printBillHotkey } : normalizeHotkey(o.printBillHotkey);
   const pk = o.phoneHotkey === undefined ? { ok: true, accelerator: DEFAULTS.phoneHotkey } : normalizeHotkey(o.phoneHotkey);
   return {
     enabled: o.enabled === true,
@@ -66,7 +67,8 @@ function normalizeConfig(c) {
     displayConfirm: o.displayConfirm !== false,
     printQr: o.printQr === true,
     displaySeconds: Number.isFinite(secs) && secs >= 10 && secs <= 600 ? Math.round(secs) : DEFAULTS.displaySeconds,
-    noPaperHotkey: hk.ok ? hk.accelerator : DEFAULTS.noPaperHotkey,
+    saveBills: o.saveBills === true,
+    printBillHotkey: hk.ok ? hk.accelerator : DEFAULTS.printBillHotkey,
     phoneHotkey: pk.ok ? pk.accelerator : DEFAULTS.phoneHotkey
   };
 }

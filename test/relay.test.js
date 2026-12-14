@@ -36,68 +36,67 @@ const send = (port, buf, host = '127.0.0.1') => new Promise((res, rej) => {
 const sunk = () => (fs.existsSync(sink) ? fs.readdirSync(sink).filter((f) => f.endsWith('.bin')).sort().map((f) => fs.readFileSync(path.join(sink, f))) : []);
 
 
-// ---- กักบิลตอนสั่ง "ไม่พิมพ์" ----
+// ---- โหมดเก็บบิล ----
 const DRAWER = Buffer.from('1b700032c8', 'hex');
 const bill = (seed) => Buffer.concat([Buffer.from('1b3d01', 'hex'), DRAWER, Buffer.from('1d384c', 'hex'), Buffer.alloc(400, seed), Buffer.from('1d284c02003032', 'hex'), Buffer.from('1b4a00', 'hex')]);
 const noDrawer = (b) => Buffer.concat([b.subarray(0, 3), b.subarray(8)]);
-async function holdTests() {
-  const hroot = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-hold-'));
+async function saveTests() {
+  const hroot = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-save-'));
   const hdir = path.join(hroot, 'relay'), hsink = path.join(hroot, 'sink');
   const port = await freePort();
-  const start = () => spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-Dir', hdir, '-Port', String(port), '-SinkDir', hsink, '-HoldSeconds', '3', '-RunSeconds', '90'], { stdio: 'ignore' });
+  const child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-Dir', hdir, '-Port', String(port), '-SinkDir', hsink, '-RunSeconds', '90'], { stdio: 'ignore' });
   const out = () => (fs.existsSync(hsink) ? fs.readdirSync(hsink).filter((f) => f.endsWith('.bin')).sort().map((f) => fs.readFileSync(path.join(hsink, f))) : []);
-  const list = (sub, ext) => (fs.existsSync(path.join(hdir, sub)) ? fs.readdirSync(path.join(hdir, sub)).filter((f) => f.endsWith(ext)) : []);
-  const arm = (ms = 60000) => fs.writeFileSync(path.join(hdir, 'arm.json'), JSON.stringify({ expiresAt: Date.now() + ms }));
-  const armed = () => fs.existsSync(path.join(hdir, 'arm.json'));
-  const verdict = (file, v) => { fs.mkdirSync(path.join(hdir, 'verdict'), { recursive: true }); fs.writeFileSync(path.join(hdir, 'verdict', file.replace(/\.job$/, '.txt')), v); };
-  let child = start();
+  const list = (sub, ext) => (fs.existsSync(path.join(hdir, sub)) ? fs.readdirSync(path.join(hdir, sub)).filter((f) => f.endsWith(ext)).sort() : []);
+  const logText = () => fs.readFileSync(path.join(hdir, 'relay.log'), 'utf8');
+  const keep = () => fs.writeFileSync(path.join(hdir, 'save.txt'), '1');
+  const stale = () => { const t = new Date(Date.now() - 20000); fs.utimesSync(path.join(hdir, 'save.txt'), t, t); };
+  const ask = () => fs.writeFileSync(path.join(hdir, 'print.txt'), '1');
   try {
     await until(() => fs.existsSync(path.join(hdir, 'heartbeat.txt')), 'heartbeat', 30000);
+    assert.strictEqual(fs.readFileSync(path.join(hdir, 'version.txt'), 'utf8').trim(), '2');
 
-    // ไม่สั่ง: ส่งผ่าน + มีสำเนาให้ POS Hero อ่าน
+    // ปิดโหมด: ส่งผ่านเหมือนเดิม
     await send(port, bill(1));
     await until(() => out().length === 1 && list('copies', '.SPL').length === 1, 'pass + copy');
     assert.ok(out()[0].equals(bill(1)));
+    assert.strictEqual(list('saved', '.job').length, 0);
 
-    // สั่งไม่พิมพ์: ลิ้นชักเปิดทันที บิลถูกกัก ไม่มีสำเนาเพิ่ม ; drop = ไม่พิมพ์
-    arm();
-    await send(port, bill(2));
-    await until(() => out().length === 2 && list('held', '.job').length === 1, 'hold');
-    assert.ok(out()[1].equals(DRAWER), 'drawer must open at once');
-    assert.ok(!armed(), 'arm is one-shot');
-    assert.strictEqual(list('copies', '.SPL').length, 1, 'held job must not be copied');
-    verdict(list('held', '.job')[0], 'drop');
-    await until(() => list('held', '.job').length === 0, 'drop');
-    await sleep(400); assert.strictEqual(out().length, 2);
+    // เปิดโหมด: ลิ้นชักเปิด บิลถูกเก็บ ไม่พิมพ์ ; สำเนายังให้ POS Hero อ่าน (ส่ง LINE)
+    keep(); await send(port, bill(2));
+    await until(() => out().length === 2 && list('saved', '.job').length === 1 && list('copies', '.SPL').length === 2, 'saved');
+    assert.ok(out()[1].equals(DRAWER));
+    assert.ok(/printed \S+-own size=5/.test(logText()), 'drawer goes out as a POS Hero job, so the watcher ignores it');
+    await sleep(500); assert.strictEqual(out().length, 2, 'the bill must not print');
 
-    // print = พิมพ์ โดยไม่เปิดลิ้นชักซ้ำ
-    arm(); await send(port, bill(3));
-    await until(() => list('held', '.job').length === 1, 'hold 3');
-    verdict(list('held', '.job')[0], 'print');
-    await until(() => out().length === 4, 'print verdict');
-    assert.ok(out()[3].equals(noDrawer(bill(3))), 'released job = original minus drawer command');
+    // ลิ้นชักที่มาเป็นงานแยก (แบบร้านจริง) ก็ติดชื่อ POS Hero เหมือนกัน ; บิลไม่มีคำสั่งลิ้นชักก็ถูกเก็บ
+    keep(); await send(port, DRAWER);
+    await until(() => out().length === 3, 'separate drawer');
+    assert.strictEqual(logText().match(/printed \S+-own size=5/g).length, 2);
+    keep(); await send(port, noDrawer(bill(3)));
+    await until(() => list('saved', '.job').length === 2, 'saved without drawer');
+    await sleep(300); assert.strictEqual(out().length, 3);
 
-    // ไม่มีคำตอบ = พิมพ์เอง
-    arm(); await send(port, bill(4));
-    await until(() => out().length === 6, 'timeout print', 12000);
-    assert.ok(out()[5].equals(noDrawer(bill(4))));
+    // ขอพิมพ์ = ได้ใบล่าสุด ; ขอซ้ำได้ใบเดิม ; ไม่สร้างสำเนาใหม่
+    const copies = list('copies', '.SPL').length;
+    ask(); await until(() => out().length === 4, 'print last');
+    assert.ok(out()[3].equals(noDrawer(bill(3))));
+    ask(); await until(() => out().length === 5, 'print again');
+    assert.ok(out()[4].equals(noDrawer(bill(3))));
+    assert.ok(!/printed \S+-own size=4\d\d/.test(logText()), 'a printed bill keeps the POS name so the slip and cut still happen');
+    assert.strictEqual(list('copies', '.SPL').length, copies);
+    assert.ok(!fs.existsSync(path.join(hdir, 'print.txt')));
 
-    // งานอื่น (ไม่ใช่บิลภาพ) ผ่านทันที และคำสั่งยังรอบิล ; คำสั่งหมดอายุ = ส่งผ่าน
-    arm(); await send(port, DRAWER);
-    await until(() => out().length === 7, 'non-bill pass');
-    assert.ok(armed(), 'non-bill job must not use up the arm');
-    arm(-1000); await send(port, bill(5));
-    await until(() => out().length === 8, 'expired arm');
-    assert.ok(out()[7].equals(bill(5)));
+    // เก็บไว้แค่ 20 ใบ
+    for (let i = 10; i < 32; i++) { keep(); await send(port, noDrawer(bill(i))); }
+    await until(() => logText().split('saved ').length - 1 === 24, 'many saved');
+    assert.strictEqual(list('saved', '.job').length, 20);
 
-    // ตัวส่งต่อดับขณะกักบิล → เปิดใหม่ต้องพิมพ์ออกมา
-    arm(); await send(port, bill(6));
-    await until(() => list('held', '.job').length === 1, 'hold 6');
-    child.kill(); await sleep(1000);
-    child = start();
-    await until(() => out().length >= 10 && list('held', '.job').length === 0, 'held job printed after restart', 30000);
-    assert.ok(out()[out().length - 1].equals(noDrawer(bill(6))));
-    console.log('relay hold: ok');
+    // POS Hero ปิด/ค้าง (save.txt เก่า) = พิมพ์ทุกบิลตามปกติ
+    keep(); stale(); const n = out().length;
+    await send(port, bill(40));
+    await until(() => out().length === n + 1, 'stale flag prints');
+    assert.ok(out()[n].equals(bill(40)));
+    console.log('relay save: ok');
   } finally {
     child.kill(); await sleep(300);
     fs.rmSync(hroot, { recursive: true, force: true });
@@ -143,4 +142,4 @@ async function holdTests() {
     await sleep(300);
     fs.rmSync(root, { recursive: true, force: true });
   }
-})().then(holdTests).catch((e) => { console.error(e); process.exit(1); });
+})().then(saveTests).catch((e) => { console.error(e); process.exit(1); });

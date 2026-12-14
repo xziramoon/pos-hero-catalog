@@ -78,14 +78,15 @@
     <label for="phoneHotkey">ปุ่มลัดเปิดช่องพิมพ์เบอร์โทรสมาชิก (ลูกค้าบอกเบอร์ที่เคาน์เตอร์)</label>
     <input type="text" id="phoneHotkey" class="hk" readonly placeholder="คลิกแล้วกดปุ่มที่ต้องการ">
     <div class="hint">เช่น Ctrl+Alt+P · กด Backspace = ปิดปุ่มลัด (ยังเปิดจากเมนูถาดได้) · ใช้ได้หลังบันทึกและตั้งค่าครบ</div>
-    <label for="noPaperHotkey">ปุ่มลัด "บิลนี้ไม่พิมพ์กระดาษ" (ใช้ตอนลูกค้าสแกน QR)</label>
-    <input type="text" id="noPaperHotkey" class="hk" readonly placeholder="คลิกแล้วกดปุ่มที่ต้องการ">
-    <div class="hint">คลิกช่องแล้วกดปุ่มจริง · ต้องมี Ctrl หรือ Alt · กด Backspace = ปิดปุ่มลัด · ใช้ได้เมื่อติดตั้งตัวส่งต่อแล้ว</div>
   </fieldset>
 
   <fieldset>
-    <legend>ไม่พิมพ์กระดาษ (ตัวส่งต่อเครื่องพิมพ์)</legend>
+    <legend>ไม่พิมพ์บิลอัตโนมัติ (ตัวส่งต่อเครื่องพิมพ์)</legend>
     <div id="relayStatus" class="hint"></div>
+    <label><input type="checkbox" id="saveBills"> เก็บบิลไว้ ไม่พิมพ์จนกว่าจะกดพิมพ์ (กด "บันทึก" ด้านล่างด้วย)</label>
+    <label for="printBillHotkey">ปุ่มลัด "พิมพ์บิลล่าสุด"</label>
+    <input type="text" id="printBillHotkey" class="hk" readonly placeholder="คลิกแล้วกดปุ่มที่ต้องการ">
+    <div class="hint">คลิกช่องแล้วกดปุ่มจริง · ต้องมี Ctrl หรือ Alt · กด Backspace = ปิดปุ่มลัด (ยังกดจากเมนูถาดได้)</div>
     <div class="hint">ติดตั้งแล้วทุกบิลจะผ่านตัวส่งต่อก่อนถึงเครื่องพิมพ์ · ถ้าพิมพ์ไม่ออกให้กด "คืนเครื่องพิมพ์แบบเดิม" · ลองบนเครื่องที่ไม่ได้คิดเงินก่อน</div>
     <div class="bar"><button id="relayInstall">ติดตั้งตัวส่งต่อ</button><button id="relayRemove">คืนเครื่องพิมพ์แบบเดิม</button></div>
   </fieldset>
@@ -102,8 +103,8 @@
   var api = window.memberApi;
   var $ = function (id) { return document.getElementById(id); };
   var fields = ['branch', 'posId', 'workerUrl', 'qrMode', 'liffId', 'oaId'];
-  var checks = ['enabled', 'displayConfirm', 'printQr'];
-  var noPaperHotkey = '', phoneHotkey = '';
+  var checks = ['enabled', 'displayConfirm', 'printQr', 'saveBills'];
+  var printBillHotkey = '', phoneHotkey = '';
   var loaded = false;
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
@@ -112,7 +113,7 @@
 
   function renderStatus(s) {
     var c = s.config, h, r = s.relay || {};
-    $('relayStatus').innerHTML = !r.installed ? 'ยังไม่ได้ติดตั้ง — ทุกบิลพิมพ์ตามปกติ' : (r.alive ? '<b class="ok">ทำงานอยู่</b>' : '<b class="warn">ติดตั้งแล้วแต่ไม่ทำงาน — บิลจะค้างคิว</b> กดคืนเครื่องพิมพ์แบบเดิม หรือรีสตาร์ทเครื่อง') + (r.hotkeyError ? '<br><b class="warn">ปุ่มลัดใช้ไม่ได้:</b> ' + esc(r.hotkeyError) : '');
+    $('relayStatus').innerHTML = !r.installed ? 'ยังไม่ได้ติดตั้ง — ทุกบิลพิมพ์ตามปกติ' : (r.alive ? '<b class="ok">ทำงานอยู่</b>' : '<b class="warn">ติดตั้งแล้วแต่ไม่ทำงาน — บิลจะค้างคิว</b> กดคืนเครื่องพิมพ์แบบเดิม หรือรีสตาร์ทเครื่อง') + (r.installed && !r.upToDate ? '<br><b class="warn">ตัวส่งต่อเป็นรุ่นเก่า:</b> กดคืนเครื่องพิมพ์แบบเดิม แล้วกดติดตั้งใหม่' : '') + (r.hotkeyError ? '<br><b class="warn">ปุ่มลัดใช้ไม่ได้:</b> ' + esc(r.hotkeyError) : '');
     $('relayInstall').disabled = !!r.installed; $('relayRemove').disabled = !r.installed;
     if (!c.enabled) h = '<b>ปิดอยู่</b> — บิลพิมพ์ตามปกติ ไม่มี QR';
     else if (!s.ready) h = '<b class="warn">ตั้งค่ายังไม่ครบ:</b> ' + esc(s.missing.join(', '));
@@ -138,7 +139,7 @@
     var c = s.config;
     fields.forEach(function (k) { $(k).value = c[k] || ''; });
     checks.forEach(function (k) { $(k).checked = !!c[k]; });
-    noPaperHotkey = c.noPaperHotkey || ''; $('noPaperHotkey').value = noPaperHotkey || '(ปิด)';
+    printBillHotkey = c.printBillHotkey || ''; $('printBillHotkey').value = printBillHotkey || '(ปิด)';
     phoneHotkey = c.phoneHotkey || ''; $('phoneHotkey').value = phoneHotkey || '(ปิด)';
     $('shopKey').placeholder = c.hasShopKey ? '•••••••• (ตั้งไว้แล้ว — เว้นว่าง = ใช้ค่าเดิม)' : 'วาง Shop Key';
   }
@@ -156,11 +157,11 @@
     });
   }
   capture($('phoneHotkey'), function (v) { phoneHotkey = v; });
-  capture($('noPaperHotkey'), function (v) { noPaperHotkey = v; });
+  capture($('printBillHotkey'), function (v) { printBillHotkey = v; });
   $('relayInstall').onclick = function () { api.relayInstall().then(function (r) { msg(r && r.ok ? 'กดอนุญาตในหน้าต่างที่เด้งขึ้นมา แล้วทำตามที่บอก' : 'เปิดตัวติดตั้งไม่ได้: ' + ((r && r.error) || ''), r && r.ok ? 'ok' : 'err'); }); };
   $('relayRemove').onclick = function () { api.relayRemove().then(function (r) { msg(r && r.ok ? 'กดอนุญาตในหน้าต่างที่เด้งขึ้นมา' : 'เปิดตัวคืนค่าไม่ได้: ' + ((r && r.error) || ''), r && r.ok ? 'ok' : 'err'); }); };
   $('save').onclick = function () {
-    var next = { noPaperHotkey: noPaperHotkey, phoneHotkey: phoneHotkey };
+    var next = { printBillHotkey: printBillHotkey, phoneHotkey: phoneHotkey };
     fields.forEach(function (k) { next[k] = $(k).value.trim(); });
     checks.forEach(function (k) { next[k] = $(k).checked; });
     var key = $('shopKey').value.trim(); if (key) next.shopKey = key;

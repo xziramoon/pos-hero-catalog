@@ -213,10 +213,10 @@ const run = async (name, fn) => { await fn(); n++; console.log('PASS ' + name); 
 
   await run('ค่าตั้ง: ปุ่มลัดไม่มี Ctrl/Alt ถูกปฏิเสธ, Shop Key ไม่ส่งกลับหน้าจอ, เว้นว่าง = คงเดิม', async () => {
     const dir = setup({ memberCfg: MEMBER_ON });
-    const bad = member.applyConfig({ noPaperHotkey: 'F9' });
+    const bad = member.applyConfig({ printBillHotkey: 'F9' });
     assert.strictEqual(bad.ok, false); assert.ok(/Ctrl หรือ Alt/.test(bad.error));
-    const ok = member.applyConfig({ noPaperHotkey: 'ctrl+shift+k', shopKey: '' });
-    assert.strictEqual(ok.ok, true); assert.strictEqual(ok.state.config.noPaperHotkey, 'Ctrl+Shift+K');
+    const ok = member.applyConfig({ printBillHotkey: 'ctrl+shift+k', shopKey: '' });
+    assert.strictEqual(ok.ok, true); assert.strictEqual(ok.state.config.printBillHotkey, 'Ctrl+Shift+K');
     assert.strictEqual(ok.state.config.shopKey, undefined); assert.strictEqual(ok.state.config.hasShopKey, true);
     assert.strictEqual(readJson(path.join(dir, 'member-config.json')).shopKey, 'k'.repeat(32));
     assert.strictEqual(member.applyConfig({ enabled: false }).state.ready, false);
@@ -385,101 +385,51 @@ const run = async (name, fn) => { await fn(); n++; console.log('PASS ' + name); 
     fs.writeFileSync(path.join(rdir(dir), 'config.json'), JSON.stringify({ posPrinter: 'TestPrinter', realPrinter: 'TestPrinter real' }));
     beat(dir);
   }
-  const armFile = (dir) => path.join(rdir(dir), 'arm.json');
-  async function holdJob(dir, id, buf) {
-    try { fs.unlinkSync(armFile(dir)); } catch (e) { /* ตัวส่งต่อใช้คำสั่งแล้ว */ }
-    fs.writeFileSync(path.join(rdir(dir), 'held', id + '.job'), buf);
-    const v = path.join(rdir(dir), 'verdict', id + '.txt');
-    for (let i = 0; i < 100 && !fs.existsSync(v); i++) { beat(dir); await sleep(50); }
-    return fs.readFileSync(v, 'utf8');
-  }
+  const relay2 = (dir) => { installRelay(dir); fs.mkdirSync(path.join(rdir(dir), 'saved'), { recursive: true }); fs.writeFileSync(path.join(rdir(dir), 'version.txt'), '2'); };
+  const saveFlag = (dir) => path.join(rdir(dir), 'save.txt');
+  const SAVE = { ...MEMBER_DISPLAY, saveBills: true };
+  const tick = async (dir) => { beat(dir); await sleep(1200); };
 
-  await run('ไม่พิมพ์: ต้องมีสมาชิกยืนยันและตัวส่งต่อทำงาน ; ยกเลิกสมาชิก = ยกเลิกคำสั่ง', async () => {
-    const dir = setup({ memberCfg: MEMBER_DISPLAY });
-    assert.deepStrictEqual(member.setNoPaper(true), { ok: false, reason: 'no_member' });
+  await run('เก็บบิล: ค่าเริ่มต้นปิด ไม่บอกตัวส่งต่อให้เก็บ', async () => {
+    const dir = setup({ memberCfg: MEMBER_DISPLAY }); relay2(dir); await tick(dir);
+    assert.ok(!fs.existsSync(saveFlag(dir)));
+    assert.ok(!member.trayItems().some((i) => i.label.includes('พิมพ์บิลล่าสุด')));
+  });
+
+  await run('เก็บบิล: เปิดแล้วบอกตัวส่งต่อ (แม้ระบบสมาชิกปิด) ; ปิดค่าตั้ง/ปิดโปรแกรม = เลิกเก็บ', async () => {
+    const dir = setup({ fortune: { mode: 'off' }, memberCfg: { saveBills: true } }); relay2(dir); await tick(dir);
+    assert.ok(fs.existsSync(saveFlag(dir)));
+    member.applyConfig({ saveBills: false }); await tick(dir);
+    assert.ok(!fs.existsSync(saveFlag(dir)));
+    member.applyConfig({ saveBills: true }); await tick(dir);
+    member.shutdown();
+    assert.ok(!fs.existsSync(saveFlag(dir)));
+  });
+
+  await run('เก็บบิล: ตัวส่งต่อรุ่นเก่า = ไม่เก็บ และหน้าตั้งค่ารู้ว่าต้องติดตั้งใหม่', async () => {
+    const dir = setup({ memberCfg: SAVE }); installRelay(dir); await tick(dir);
+    assert.ok(!fs.existsSync(saveFlag(dir)));
+    assert.strictEqual(member.getState().relay.upToDate, false);
+  });
+
+  await run('พิมพ์บิลล่าสุด: เมนูถาดมีปุ่ม ; ไม่มีบิลให้พิมพ์ = แจ้งเตือน', async () => {
+    const dir = setup({ memberCfg: SAVE }); relay2(dir); await tick(dir);
+    const item = () => member.trayItems().find((i) => i.label.includes('พิมพ์บิลล่าสุด'));
+    assert.ok(item(), 'tray item');
+    assert.strictEqual(member.printLastBill(), 'none');
+    fs.writeFileSync(path.join(rdir(dir), 'saved', '1.job'), 'x');
+    item().click();
+    assert.ok(fs.existsSync(path.join(rdir(dir), 'print.txt')));
+  });
+
+  await run('เก็บบิล: สมาชิกยืนยัน → บิลเข้า LINE จากสำเนา จอบอกว่าไม่พิมพ์กระดาษ', async () => {
+    const dir = setup({ fortune: { mode: 'off' }, memberCfg: SAVE }); relay2(dir); await tick(dir);
     await member.submitPhone('0812345678');
-    assert.deepStrictEqual(member.setNoPaper(true), { ok: false, reason: 'no_relay' });
-    installRelay(dir);
-    assert.deepStrictEqual(member.setNoPaper(true), { ok: true });
-    assert.ok(fs.existsSync(armFile(dir)));
-    assert.deepStrictEqual(overlays[overlays.length - 1], { state: 'confirmed', noPaper: true });
-    assert.deepStrictEqual(member.setNoPaper(false), { ok: true });
-    assert.ok(!fs.existsSync(armFile(dir)), 'toggle off');
-    member.setNoPaper(true);
-    member.cancelSession();
-    assert.ok(!fs.existsSync(armFile(dir)), 'cancel must disarm');
-  });
-
-  await run('ไม่พิมพ์: ช่องเบอร์แบบ Ctrl+Enter ; ไม่มีตัวส่งต่อ = บอกว่าจะพิมพ์ตามปกติ', async () => {
-    const dir = setup({ memberCfg: MEMBER_DISPLAY });
-    assert.deepStrictEqual(await member.submitPhone('0812345678', { noPaper: true }), { ok: true, nickname: 'พี่เอ', noPaper: false });
-    installRelay(dir);
-    assert.deepStrictEqual(await member.submitPhone('0812345678', { noPaper: true }), { ok: true, nickname: 'พี่เอ', noPaper: true });
-    assert.ok(fs.existsSync(armFile(dir)));
-    await member.submitPhone('0812345678');
-    assert.ok(!fs.existsSync(armFile(dir)), 'a plain Enter goes back to printing');
-  });
-
-  await run('ไม่พิมพ์: LINE รับแล้ว → drop', async () => {
-    const dir = setup({ fortune: { mode: 'off' }, memberCfg: MEMBER_DISPLAY }); installRelay(dir);
-    await member.submitPhone('0812345678', { noPaper: true });
-    assert.strictEqual(await holdJob(dir, '001', rasterJob(0x41)), 'drop');
-    assert.strictEqual(uploads().length, 1); assert.strictEqual(uploads()[0].body.kind, 'image');
-    assert.ok(overlays.some((o) => o.state === 'sent' && o.noPaper), 'display says no paper');
-    assert.ok(!overlays.some((o) => o.state === 'printed'));
-    assert.strictEqual(sent.length, 0);
-  });
-
-  await run('ไม่พิมพ์: ส่งเข้าแชทไม่ได้ (เกินโควตา) → print และจอบอกว่าพิมพ์ให้แทน', async () => {
-    const dir = setup({ fortune: { mode: 'off' }, memberCfg: MEMBER_DISPLAY }); installRelay(dir);
-    await member.submitPhone('0812345678', { noPaper: true }); pushOk = false;
-    assert.strictEqual(await holdJob(dir, '002', rasterJob(0x42)), 'print');
-    assert.strictEqual(overlays[overlays.length - 1].state, 'printed');
-  });
-
-  await run('ไม่พิมพ์: งานที่กักไม่ใช่ใบเสร็จ → print และยังรอบิลจริงอยู่', async () => {
-    const dir = setup({ fortune: { mode: 'off' }, memberCfg: MEMBER_DISPLAY }); installRelay(dir);
-    await member.submitPhone('0812345678', { noPaper: true });
-    assert.strictEqual(await holdJob(dir, '003', Buffer.from('not a receipt')), 'print');
-    assert.ok(fs.existsSync(armFile(dir)), 'armed again for the real bill');
-    assert.strictEqual(uploads().length, 0);
-    assert.strictEqual(await holdJob(dir, '004', rasterJob(0x43)), 'drop');
-  });
-
-  // ร้านจริง: คำสั่งเปิดลิ้นชักมาเป็นงานแยกก่อนบิล → ตัวเฝ้าคิวเห็นเป็นงาน "document" อีกงาน
-  await run('ไม่พิมพ์: โหมดเซียมซีต้องไม่พิมพ์สลิป/ตัดกระดาษให้งานของบิลนั้น ; ยกเลิกแล้วกลับมาปกติ', async () => {
-    const dir = setup({ memberCfg: MEMBER_DISPLAY }); installRelay(dir);
-    await member.submitPhone('0812345678', { noPaper: true });
-    await batch(['document']);
-    assert.strictEqual(sent.length, 0, 'no slip, no cut while this sale is paperless');
-    member.setNoPaper(false);
-    await batch(['document']);
-    assert.strictEqual(sent.length, 1); assert.ok(endsWithCut(sent[0]));
-    // ตัวเฝ้าคิวเห็นงานลิ้นชักช้ากว่าที่บิลถูกทิ้งไปแล้ว ก็ยังต้องไม่พิมพ์
-    sent.length = 0;
-    await member.submitPhone('0812345678', { noPaper: true });
-    assert.strictEqual(await holdJob(dir, '005', rasterJob(0x46)), 'drop');
-    await batch(['document']);
-    assert.strictEqual(sent.length, 0, 'late drawer job of a dropped bill');
-  });
-
-  await run('ไม่พิมพ์ไม่สำเร็จ (ต้องพิมพ์แทน) → ตัดกระดาษให้ตามปกติ', async () => {
-    const dir = setup({ memberCfg: MEMBER_DISPLAY }); installRelay(dir);
-    await member.submitPhone('0812345678', { noPaper: true }); pushOk = false;
-    assert.strictEqual(await holdJob(dir, '006', rasterJob(0x47)), 'print');
-    await batch(['document']);
-    assert.strictEqual(sent.length, 1); assert.ok(endsWithCut(sent[0]));
-  });
-
-  await run('ไม่พิมพ์: relay.log บอกว่า POS Hero สั่ง/ยกเลิกเมื่อไร', async () => {
-    const dir = setup({ memberCfg: MEMBER_DISPLAY }); installRelay(dir);
-    const logText = () => { try { return fs.readFileSync(path.join(rdir(dir), 'relay.log'), 'utf8'); } catch (e) { return ''; } };
-    member.cancelSession();
-    assert.strictEqual(logText(), '', 'nothing to cancel = no line');
-    await member.submitPhone('0812345678', { noPaper: true });
-    assert.ok(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d POS Hero: สั่งไม่พิมพ์บิลหน้า\r\n$/.test(logText()), JSON.stringify(logText()));
-    member.setNoPaper(false);
-    assert.ok(/POS Hero: ยกเลิกคำสั่งไม่พิมพ์\r\n$/.test(logText()), JSON.stringify(logText()));
+    fs.writeFileSync(path.join(rdir(dir), 'copies', 'c2.SPL'), rasterJob(0x46)); beat(dir);
+    for (let i = 0; i < 3; i++) { await sleep(40); fm._getBillSrc().poll(); }
+    await sleep(250);
+    assert.strictEqual(uploads().length, 1);
+    assert.ok(overlays.some((o) => o.state === 'sent' && o.noPaper), JSON.stringify(overlays));
   });
 
   await run('ปุ่มติดตั้ง/คืนค่าตัวส่งต่อ: สคริปต์ต้องถูกรันจริง แม้โฟลเดอร์มีเว้นวรรค ภาษาไทย และ \'', async () => {
@@ -508,6 +458,7 @@ const run = async (name, fn) => { await fn(); n++; console.log('PASS ' + name); 
     await sleep(150);
     assert.strictEqual(uploads().length, 1);
     assert.strictEqual(fm.billHelperOk(), true, 'relay heartbeat counts as the bill reader');
+    assert.ok(!overlays.some((o) => o.noPaper), 'printing normally: the display says nothing about paper');
   });
 
   await run('ครบเส้นทาง: ปิดระบบสมาชิก → ไม่ถอดภาพ ไม่อัปโหลด', async () => {

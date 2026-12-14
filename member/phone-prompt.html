@@ -21,7 +21,7 @@
 </style>
 </head>
 <body>
-<header>📞 เบอร์สมาชิก <small id="keys">Enter = ผูก · Esc = ปิด</small></header>
+<header>📞 เบอร์สมาชิก <small>Enter = ผูก · Esc = ปิด</small></header>
 <main>
   <label for="ph">เบอร์โทรที่ลูกค้าบอก</label>
   <input id="ph" type="text" inputmode="numeric" maxlength="16" autocomplete="off" spellcheck="false" placeholder="08x-xxx-xxxx" autofocus>
@@ -30,8 +30,6 @@
 <script>
 (function () {
   var ph = document.getElementById('ph'), res = document.getElementById('res'), busy = false;
-  var relay = /[?&]np=1/.test(window.location.search); // ติดตั้งตัวส่งต่อแล้ว = เลือกไม่พิมพ์กระดาษได้
-  if (relay) document.getElementById('keys').textContent = 'Enter พิมพ์ · Ctrl+Enter ไม่พิมพ์';
   function say(text, cls) { res.textContent = text || ''; res.className = 'res' + (cls ? ' ' + cls : ''); }
   // ปล่อยให้พิมพ์ได้เฉพาะตัวเลข เว้นวรรค ขีด + ( )
   ph.addEventListener('input', function () { ph.value = ph.value.replace(/[^0-9๐-๙+\-\s().]/g, ''); if (!busy) say(''); });
@@ -39,14 +37,13 @@
     if (e.key === 'Escape') { window.phoneApi.close(); return; }
     if (e.key !== 'Enter' || busy) return;
     e.preventDefault();
-    var v = ph.value.trim(), noPaper = relay && !!e.ctrlKey;
+    var v = ph.value.trim();
     if (!v) { say('พิมพ์เบอร์โทรก่อน', 'err'); return; }
     busy = true; ph.disabled = true; say('กำลังค้นหา…');
-    window.phoneApi.submit(v, { noPaper: noPaper }).then(function (r) {
+    window.phoneApi.submit(v).then(function (r) {
       if (r && r.ok) {
-        var paper = !noPaper ? '' : (r.noPaper ? ' · ไม่พิมพ์กระดาษ' : ' · ตัวส่งต่อไม่ทำงาน บิลจะพิมพ์ตามปกติ');
-        say('✓ ผูกแล้ว: คุณ ' + (r.nickname || 'ลูกค้า') + ' (เช็กชื่อว่าถูกคน)' + paper, noPaper && !r.noPaper ? 'err' : 'ok');
-        setTimeout(function () { window.phoneApi.close(); }, noPaper && !r.noPaper ? 3500 : 1400);
+        say('✓ ผูกแล้ว: คุณ ' + (r.nickname || 'ลูกค้า') + ' (เช็กชื่อว่าถูกคน)', 'ok');
+        setTimeout(function () { window.phoneApi.close(); }, 1400);
         return;
       }
       busy = false; ph.disabled = false; say((r && r.message) || 'ไม่สำเร็จ ลองใหม่อีกครั้ง', 'err'); ph.focus(); ph.select();
