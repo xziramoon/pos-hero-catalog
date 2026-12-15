@@ -14,6 +14,7 @@ const endsWithCut = (b) => b.subarray(b.length - CUT.length).equals(CUT);
 const count = (b, s) => b.toString('latin1').split(s).length - 1;
 
 // ---- ของปลอม ----
+const spawnReal = cp.spawn;
 const sent = [];
 cp.execFile = (file, args, opts, cb) => { const i = args.indexOf('-FilePath'); sent.push(fs.readFileSync(args[i + 1])); cb(null, '', ''); };
 cp.spawn = () => { const c = new EventEmitter(); c.stdout = new EventEmitter(); c.stdout.setEncoding = () => {}; c.stderr = new EventEmitter(); c.kill = () => {}; return c; };
@@ -61,7 +62,7 @@ const batch = (docs) => fm._handleBatch(docs.map((doc) => ({ id: ++jobId, doc })
 const MEMBER_ON = { enabled: true, branch: 'W', workerUrl: 'https://member.example.workers.dev', shopKey: 'k'.repeat(32), liffId: '1234567890-TestLiff', printQr: true, displayConfirm: false };
 // ค่าเริ่มต้นใหม่: ไม่พิมพ์ QR, ยืนยันที่จอลูกค้า
 const MEMBER_DISPLAY = { enabled: true, branch: 'W', workerUrl: 'https://member.example.workers.dev', shopKey: 'k'.repeat(32), liffId: '1234567890-TestLiff' };
-let renders = [], failRender = false, fetchCalls = [], fetchStatus = 200, overlays = [], sessionConfirmed = false;
+let renders = [], failRender = false, fetchCalls = [], fetchStatus = 200, overlays = [], sessionConfirmed = false, pushOk = true;
 const fakeFetch = async (url, o) => {
   const body = o && o.body ? JSON.parse(o.body) : null;
   fetchCalls.push({ url, o, body });
@@ -69,18 +70,18 @@ const fakeFetch = async (url, o) => {
   if (fetchStatus < 300 && url.endsWith('/member/api/sessions')) data = { sessionId: 'SESSAAAA22', expiresAt: Date.now() + 180000 };
   else if (fetchStatus < 300 && url.endsWith('/member/api/sessions/by-phone')) data = body.phone === '0812345678' ? { status: 'ok', sessionId: 'SESSPHON22', nickname: 'พี่เอ' } : { status: 'not_found' };
   else if (fetchStatus < 300 && url.endsWith('/member/api/sessions/SESSAAAA22')) data = sessionConfirmed ? { status: 'confirmed', nickname: 'พี่เอ' } : { status: 'waiting' };
-  else if (fetchStatus < 300 && url.endsWith('/member/api/receipts')) data = { ok: true, receiptId: body.receiptId, member: body.sessionId ? { bound: true, pushed: true, nickname: 'พี่เอ' } : null };
+  else if (fetchStatus < 300 && url.endsWith('/member/api/receipts')) data = { ok: true, receiptId: body.receiptId, member: body.sessionId ? { bound: true, pushed: pushOk, nickname: 'พี่เอ', reason: pushOk ? null : 'quota' } : null };
   return { ok: fetchStatus < 300, status: fetchStatus, json: async () => data };
 };
 
 function setup({ fortune = {}, memberCfg = null } = {}) {
-  sent.length = 0; renders = []; failRender = false; fetchCalls = []; fetchStatus = 200; overlays = []; sessionConfirmed = false;
+  sent.length = 0; renders = []; failRender = false; fetchCalls = []; fetchStatus = 200; overlays = []; sessionConfirmed = false; pushOk = true;
   try { member.shutdown(); } catch (e) { /* ignore */ }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'member-flow-'));
   fs.writeFileSync(path.join(dir, 'fortune-settings.json'), JSON.stringify({ mode: 'on', docFilter: 'document', printerName: 'TestPrinter', ...fortune }));
   if (memberCfg) fs.writeFileSync(path.join(dir, 'member-config.json'), JSON.stringify(memberCfg));
   const app = { getPath: () => dir, isPackaged: false, getVersion: () => 't' };
-  member.init({ app, log: () => {}, fetch: fakeFetch, showOverlay: (m) => overlays.push(m), renderQr: async (c) => { renders.push(c); if (failRender) throw new Error('render boom'); return Buffer.from('MQR'); } });
+  member.init({ app, log: () => {}, fetch: fakeFetch, showOverlay: (m) => overlays.push(m), relayDir: path.join(dir, 'relay'), renderQr: async (c) => { renders.push(c); if (failRender) throw new Error('render boom'); return Buffer.from('MQR'); } });
   fm.init({ app, member, getMainWindow: () => null, buildRaster: () => Buffer.alloc(0), getCatalogItems: () => [], billDir: path.join(dir, 'bills'), billSettleMs: 5 });
   return dir;
 }
@@ -212,10 +213,10 @@ const run = async (name, fn) => { await fn(); n++; console.log('PASS ' + name); 
 
   await run('ค่าตั้ง: ปุ่มลัดไม่มี Ctrl/Alt ถูกปฏิเสธ, Shop Key ไม่ส่งกลับหน้าจอ, เว้นว่าง = คงเดิม', async () => {
     const dir = setup({ memberCfg: MEMBER_ON });
-    const bad = member.applyConfig({ scanHotkey: 'F9' });
+    const bad = member.applyConfig({ printBillHotkey: 'F9' });
     assert.strictEqual(bad.ok, false); assert.ok(/Ctrl หรือ Alt/.test(bad.error));
-    const ok = member.applyConfig({ scanHotkey: 'ctrl+shift+k', shopKey: '' });
-    assert.strictEqual(ok.ok, true); assert.strictEqual(ok.state.config.scanHotkey, 'Ctrl+Shift+K');
+    const ok = member.applyConfig({ printBillHotkey: 'ctrl+shift+k', shopKey: '' });
+    assert.strictEqual(ok.ok, true); assert.strictEqual(ok.state.config.printBillHotkey, 'Ctrl+Shift+K');
     assert.strictEqual(ok.state.config.shopKey, undefined); assert.strictEqual(ok.state.config.hasShopKey, true);
     assert.strictEqual(readJson(path.join(dir, 'member-config.json')).shopKey, 'k'.repeat(32));
     assert.strictEqual(member.applyConfig({ enabled: false }).state.ready, false);
@@ -374,6 +375,106 @@ const run = async (name, fn) => { await fn(); n++; console.log('PASS ' + name); 
     assert.strictEqual(uploads().length, 1); assert.strictEqual(uploads()[0].body.kind, 'image');
     assert.strictEqual(sent.length, 0, 'ไม่ส่งอะไรเข้าเครื่องพิมพ์');
     assert.strictEqual(fm._getBillSrc().pending(), 0, 'ไม่เข้าคิวคูปอง');
+  });
+
+  // ---- ไม่พิมพ์กระดาษ (ผ่านตัวส่งต่อ) ----
+  const rdir = (dir) => path.join(dir, 'relay');
+  const beat = (dir) => fs.writeFileSync(path.join(rdir(dir), 'heartbeat.txt'), '1');
+  function installRelay(dir) {
+    fs.mkdirSync(path.join(rdir(dir), 'held'), { recursive: true }); fs.mkdirSync(path.join(rdir(dir), 'copies'), { recursive: true });
+    fs.writeFileSync(path.join(rdir(dir), 'config.json'), JSON.stringify({ posPrinter: 'TestPrinter', realPrinter: 'TestPrinter real' }));
+    beat(dir);
+  }
+  const relay2 = (dir) => { installRelay(dir); fs.mkdirSync(path.join(rdir(dir), 'saved'), { recursive: true }); fs.writeFileSync(path.join(rdir(dir), 'version.txt'), '2'); };
+  const saveFlag = (dir) => path.join(rdir(dir), 'save.txt');
+  const SAVE = { ...MEMBER_DISPLAY, saveBills: true };
+  const tick = async (dir) => { beat(dir); await sleep(1200); };
+
+  await run('เก็บบิล: ค่าเริ่มต้นปิด ไม่บอกตัวส่งต่อให้เก็บ', async () => {
+    const dir = setup({ memberCfg: MEMBER_DISPLAY }); relay2(dir); await tick(dir);
+    assert.ok(!fs.existsSync(saveFlag(dir)));
+    assert.ok(!member.trayItems().some((i) => i.label.includes('พิมพ์บิลล่าสุด')));
+  });
+
+  await run('เก็บบิล: เปิดแล้วบอกตัวส่งต่อ (แม้ระบบสมาชิกปิด) ; ปิดค่าตั้ง/ปิดโปรแกรม = เลิกเก็บ', async () => {
+    const dir = setup({ fortune: { mode: 'off' }, memberCfg: { saveBills: true } }); relay2(dir); await tick(dir);
+    assert.ok(fs.existsSync(saveFlag(dir)));
+    member.applyConfig({ saveBills: false }); await tick(dir);
+    assert.ok(!fs.existsSync(saveFlag(dir)));
+    member.applyConfig({ saveBills: true }); await tick(dir);
+    member.shutdown();
+    assert.ok(!fs.existsSync(saveFlag(dir)));
+  });
+
+  await run('เก็บบิล: ตัวส่งต่อรุ่นเก่า = ไม่เก็บ และหน้าตั้งค่ารู้ว่าต้องติดตั้งใหม่', async () => {
+    const dir = setup({ memberCfg: SAVE }); installRelay(dir); await tick(dir);
+    assert.ok(!fs.existsSync(saveFlag(dir)));
+    assert.strictEqual(member.getState().relay.upToDate, false);
+  });
+
+  await run('พิมพ์บิลล่าสุด: เมนูถาดมีปุ่ม ; ไม่มีบิลให้พิมพ์ = แจ้งเตือน', async () => {
+    const dir = setup({ memberCfg: SAVE }); relay2(dir); await tick(dir);
+    const item = () => member.trayItems().find((i) => i.label.includes('พิมพ์บิลล่าสุด'));
+    assert.ok(item(), 'tray item');
+    assert.strictEqual(member.printLastBill(), 'none');
+    fs.writeFileSync(path.join(rdir(dir), 'saved', '1.job'), 'x');
+    item().click();
+    assert.ok(fs.existsSync(path.join(rdir(dir), 'print.txt')));
+  });
+
+  await run('เก็บบิล: สมาชิกยืนยัน → บิลเข้า LINE จากสำเนา จอบอกว่าไม่พิมพ์กระดาษ', async () => {
+    const dir = setup({ fortune: { mode: 'off' }, memberCfg: SAVE }); relay2(dir); await tick(dir);
+    await member.submitPhone('0812345678');
+    fs.writeFileSync(path.join(rdir(dir), 'copies', 'c2.SPL'), rasterJob(0x46)); beat(dir);
+    for (let i = 0; i < 3; i++) { await sleep(40); fm._getBillSrc().poll(); }
+    await sleep(250);
+    assert.strictEqual(uploads().length, 1);
+    assert.ok(overlays.some((o) => o.state === 'sent' && o.noPaper), JSON.stringify(overlays));
+  });
+
+  await run('ปุ่มเดียว: เปิดโหมดไม่พิมพ์บิล = บันทึกค่า + ติดตั้ง/อัปเกรดตัวส่งต่อเมื่อจำเป็น ; สคริปต์ต้องถูกรันจริง แม้โฟลเดอร์มีเว้นวรรค ภาษาไทย และ \'', async () => {
+    if (process.platform !== 'win32') return;
+    const scripts = fs.mkdtempSync(path.join(os.tmpdir(), "relay ปุ่ม a'b-"));
+    for (const n of ['setup-relay.ps1', 'remove-relay.ps1']) fs.writeFileSync(path.join(scripts, n), "Set-Content -LiteralPath \"$PSCommandPath.ran\" -Value \"ok $args\"\r\n");
+    const handlers = {}, userData = fs.mkdtempSync(path.join(os.tmpdir(), 'member-ipc-')), relayDir = path.join(userData, 'relay');
+    fs.mkdirSync(relayDir);
+    member.shutdown();
+    // cp.spawn ถูกแทนด้วยของปลอมทั้งไฟล์นี้ — ที่นี่ต้องใช้ตัวจริงเพื่อให้รู้ว่าคำสั่งรันได้
+    member.init({ app: { getPath: () => userData, isPackaged: false, getVersion: () => 't' }, log: () => {}, fetch: fakeFetch, relayDir, relayScripts: scripts, spawn: spawnReal, ipcMain: { handle: (n, fn) => { handlers[n] = fn; }, on() {} } });
+    const mark = (n) => path.join(scripts, n + '.ran');
+    const waitFor = async (n) => { for (let k = 0; k < 200 && !fs.existsSync(mark(n)); k++) await sleep(100); await sleep(200); assert.ok(fs.existsSync(mark(n)), n + ' did not run'); return fs.readFileSync(mark(n), 'utf8'); };
+
+    let r = await handlers['member:paperless'](null, true);
+    assert.deepStrictEqual([r.ok, r.installing], [true, true]);
+    assert.strictEqual(r.state.config.saveBills, true);
+    assert.match(await waitFor('setup-relay.ps1'), /-Reinstall/);
+
+    r = await handlers['member:relay-remove']();
+    assert.strictEqual(r.ok, true);
+    await waitFor('remove-relay.ps1');
+    assert.strictEqual(member.getState().config.saveBills, false, 'restoring the printer also turns the mode off');
+
+    fs.writeFileSync(path.join(relayDir, 'config.json'), '{}'); fs.writeFileSync(path.join(relayDir, 'version.txt'), '2'); fs.writeFileSync(path.join(relayDir, 'heartbeat.txt'), '1');
+    fs.unlinkSync(mark('setup-relay.ps1'));
+    r = await handlers['member:paperless'](null, true);
+    assert.deepStrictEqual([r.ok, r.installing], [true, false], 'a healthy relay is not reinstalled');
+    r = await handlers['member:paperless'](null, false);
+    assert.strictEqual(r.state.config.saveBills, false);
+    await sleep(1500);
+    assert.ok(!fs.existsSync(mark('setup-relay.ps1')));
+  });
+
+  await run('ติดตั้งตัวส่งต่อแล้ว → อ่านบิลจากสำเนาของตัวส่งต่อ ไม่ใช่โฟลเดอร์ตัวช่วยเดิม (ไม่ส่งซ้ำ)', async () => {
+    const dir = setup({ fortune: { mode: 'off' }, memberCfg: MEMBER_DISPLAY }); installRelay(dir);
+    await member.submitPhone('0812345678');
+    await printRaster(dir, 0x44); // โฟลเดอร์ตัวช่วยเดิม
+    assert.strictEqual(uploads().length, 0, 'old helper folder is ignored while the relay is installed');
+    fs.writeFileSync(path.join(rdir(dir), 'copies', 'c1.SPL'), rasterJob(0x45)); beat(dir);
+    for (let i = 0; i < 3; i++) { await sleep(40); fm._getBillSrc().poll(); }
+    await sleep(150);
+    assert.strictEqual(uploads().length, 1);
+    assert.strictEqual(fm.billHelperOk(), true, 'relay heartbeat counts as the bill reader');
+    assert.ok(!overlays.some((o) => o.noPaper), 'printing normally: the display says nothing about paper');
   });
 
   await run('ครบเส้นทาง: ปิดระบบสมาชิก → ไม่ถอดภาพ ไม่อัปโหลด', async () => {

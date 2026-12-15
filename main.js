@@ -353,6 +353,8 @@ app.whenReady().then(() => {
       member.init({
         app, ipcMain, BrowserWindow, globalShortcut: require('electron').globalShortcut,
         billHelperOk: () => (fortune && fortune.billHelperOk ? fortune.billHelperOk() : null),
+        relayScripts: app.isPackaged ? path.join(process.resourcesPath, 'app.asar.unpacked', 'relay') : path.join(__dirname, 'relay'),
+        notify: (title, body) => { try { if (Notification.isSupported()) new Notification({ title, body }).show(); } catch (e) { /* ignore */ } },
         renderQr: (c) => require('./fortune/slip-renderer').renderMemberQr(c, buildEscPosRaster),
         showOverlay: (m) => { try { if (qrlock && qrlock.showOverlay) qrlock.showOverlay(m); } catch (e) { /* ignore */ } },
         onChange: () => { try { refreshTrayMenu(); } catch (e) { /* ignore */ } }

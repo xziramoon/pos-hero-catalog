@@ -137,11 +137,11 @@ t('normalizeHotkey: ต้องมี Ctrl/Alt', () => {
 });
 t('normalizeConfig: ค่าเริ่มต้นปิด, ค่าเสียถูกทิ้ง', () => {
   const d = K.normalizeConfig(undefined);
-  assert.strictEqual(d.enabled, false); assert.strictEqual(d.scanHotkey, 'Ctrl+Alt+M'); assert.strictEqual(d.qrMode, 'liff');
-  const c = K.normalizeConfig({ enabled: 'yes', branch: 'Z', workerUrl: 'http://x.dev/', qrMode: 'x', displaySeconds: 5, scanHotkey: 'F9' });
-  assert.strictEqual(c.enabled, false); assert.strictEqual(c.branch, ''); assert.strictEqual(c.workerUrl, ''); assert.strictEqual(c.displaySeconds, 60); assert.strictEqual(c.scanHotkey, 'Ctrl+Alt+M');
-  const ok = K.normalizeConfig({ enabled: true, branch: 'K', workerUrl: 'https://m.example.workers.dev/', scanHotkey: '' });
-  assert.strictEqual(ok.workerUrl, 'https://m.example.workers.dev'); assert.strictEqual(ok.scanHotkey, '');
+  assert.strictEqual(d.enabled, false); assert.strictEqual(d.saveBills, false); assert.strictEqual(d.printBillHotkey, 'Ctrl+Alt+R'); assert.strictEqual(d.qrMode, 'liff');
+  const c = K.normalizeConfig({ enabled: 'yes', branch: 'Z', workerUrl: 'http://x.dev/', qrMode: 'x', displaySeconds: 5, printBillHotkey: 'F9' });
+  assert.strictEqual(c.enabled, false); assert.strictEqual(c.branch, ''); assert.strictEqual(c.workerUrl, ''); assert.strictEqual(c.displaySeconds, 60); assert.strictEqual(c.printBillHotkey, 'Ctrl+Alt+R');
+  const ok = K.normalizeConfig({ enabled: true, branch: 'K', workerUrl: 'https://m.example.workers.dev/', printBillHotkey: '' });
+  assert.strictEqual(ok.workerUrl, 'https://m.example.workers.dev'); assert.strictEqual(ok.printBillHotkey, '');
 });
 t('readiness: บอกสิ่งที่ยังขาด', () => {
   const r = K.readiness(K.normalizeConfig({ enabled: true }));

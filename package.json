@@ -1,7 +1,7 @@
 {
   "name": "taskbar-pos-hero",
   "productName": "POS Hero",
-  "version": "1.9.0-catalog.46",
+  "version": "1.9.0-catalog.50",
   "description": "Thai POS reconciliation tool, reskinned as a taskbar-docked hero widget (inspired by TBH: Task Bar Hero)",
   "main": "main.js",
   "author": "xziramoon",
@@ -43,6 +43,7 @@
       "qrlock/**/*",
       "custdisplay/**/*",
       "member/**/*",
+      "relay/**/*",
       "renderer/**/*",
       "build/icon.ico",
       "build/tray.png",
@@ -59,7 +60,8 @@
       "fortune/job-watcher.ps1",
       "fortune/spool-capture.ps1",
       "fortune/spool-relay.ps1",
-      "custdisplay/pos-reader.ps1"
+      "custdisplay/pos-reader.ps1",
+      "relay/*.ps1"
     ],
     "publish": {
       "provider": "github",

@@ -15,7 +15,10 @@ function parseBillDate(s) {
 
 // maxBillAgeMs > 0: บิลที่ "วันที่บนบิล" เก่ากว่านี้ (หรือล้ำอนาคตเกิน 2 ชม.) ไม่เข้าคิว — กันบิลเก่าที่ค้างใน spool
 // (หรือแคชเชียร์พิมพ์ซ้ำบิลเก่า) ไปแย่งผูกลูกค้า/ส่งเข้า LINE ; 0 = ปิด
-function createBillSource({ dir, readBill, now = Date.now, settleMs = 1200, ttlMs = 15 * 60 * 1000, keepFilesMs = 30 * 60 * 1000, maxBillAgeMs = 0, readImage = null, onImage = null }) {
+function createBillSource({ dir, readBill, now = Date.now, settleMs = 1200, ttlMs = 15 * 60 * 1000, keepFilesMs = 30 * 60 * 1000, maxBillAgeMs = 0, readImage = null, onImage = null, heartbeatFile = null }) {
+  // dir เป็นฟังก์ชันได้: ติดตั้ง/ถอดตัวส่งต่อขณะโปรแกรมเปิดอยู่ โฟลเดอร์บิลเปลี่ยนตาม
+  const dirNow = typeof dir === 'function' ? dir : () => dir;
+  const beatNow = () => (heartbeatFile && heartbeatFile()) || path.join(dirNow(), 'heartbeat.txt');
   const state = new Map(); // ชื่อไฟล์ → { sig, changedAt, bill, queued }
   let queue = [];          // [{ bill, at }]  ยังไม่ถูกใช้
   let reprints = [];       // [{ bill, at }]  บิลพิมพ์ซ้ำ (เลขเดิม) — take() ไม่คืนให้ (กันคูปองซ้ำ) แต่ระบบสมาชิกขอดูได้ด้วย takeReprints()
@@ -26,10 +29,11 @@ function createBillSource({ dir, readBill, now = Date.now, settleMs = 1200, ttlM
 
   function poll() {
     let names;
-    try { names = fs.readdirSync(dir).filter((n) => /\.SPL$/i.test(n)); } catch (e) { return; }
+    const from = dirNow();
+    try { names = fs.readdirSync(from).filter((n) => /\.SPL$/i.test(n)); } catch (e) { return; }
     const t = now();
     for (const n of names) {
-      const full = path.join(dir, n);
+      const full = path.join(from, n);
       let st; try { st = fs.statSync(full); } catch (e) { continue; }
       const sig = st.size + ':' + st.mtimeMs;
       let s = state.get(n);
@@ -82,7 +86,7 @@ function createBillSource({ dir, readBill, now = Date.now, settleMs = 1200, ttlM
     // บิลพิมพ์ซ้ำที่ยังไม่มีใครขอ (เก่าสุดก่อน) — ใช้ครั้งเดียว
     takeReprints(max = 3) { return reprints.splice(0, max).map((q) => q.bill); },
     last() { return last; },
-    heartbeatAgeMs() { try { return Math.max(0, now() - fs.statSync(path.join(dir, 'heartbeat.txt')).mtimeMs); } catch (e) { return Infinity; } }
+    heartbeatAgeMs() { try { return Math.max(0, now() - fs.statSync(beatNow()).mtimeMs); } catch (e) { return Infinity; } }
   };
 }
 

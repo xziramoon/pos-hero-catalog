@@ -16,9 +16,12 @@ const { createOutbox } = require('./outbox');
 const { createClient } = require('./client');
 const { createSessionManager } = require('./session');
 const { composeReceiptPng } = require('./receipt-frame');
+const { createRelayClient } = require('./relay-client');
+const { readReceiptImage } = require('./receipt-image');
 
 const MAX_QR_PER_BATCH = 3;
 const SEND_EVERY_MS = 5000;
+const RELAY_POLL_MS = 1000;
 const MAX_IMAGE_BYTES = 700 * 1024; // ตรงกับเพดานฝั่ง Worker
 
 let ctx = null;     // { app, renderQr(c) → Promise<Buffer>, log(line), ipcMain?, BrowserWindow?, onChange? }
@@ -34,6 +37,9 @@ let sessions = null;  // ยืนยันสมาชิกที่จอล�
 let lastMember = null; // ผลล่าสุดของบิลที่ผูกกับสมาชิก (ให้หน้าตั้งค่าแสดง)
 let phoneWin = null;   // ช่องพิมพ์เบอร์สมาชิกที่เคาน์เตอร์
 let phoneKey = '', phoneKeyError = null; // ปุ่มลัดที่ลงทะเบียนอยู่จริง / เหตุผลที่ลงไม่ได้
+// ---- เก็บบิลไม่พิมพ์ (ผ่านตัวส่งต่อเครื่องพิมพ์) ----
+let relay = null, relayTimer = null, relayInstalled = false;
+let printKey = '', printKeyError = null;
 
 function log(line) { try { if (ctx && ctx.log) ctx.log('[member] ' + line); else console.log('[member] ' + line); } catch (e) { /* ignore */ } }
 function changed() { try { if (ctx && ctx.onChange) ctx.onChange(); } catch (e) { /* ignore */ } try { if (settingsWin && !settingsWin.isDestroyed()) settingsWin.webContents.send('member:state', getState()); } catch (e) { /* ignore */ } }
@@ -83,6 +89,10 @@ async function partForBills(bills, opts) {
 // ใบเสร็จที่ POS พิมพ์เป็นภาพ (จาก bill-source คนละช่องกับ partForBills) — อัปโหลดเฉพาะเมื่อมีสมาชิกยืนยันอยู่
 // image = ผลจาก receipt-image.readReceiptImage + capturedAt (เวลาไฟล์)
 async function onReceiptImage(image) {
+  const { receiptId, ...result } = queueImage(image);
+  return result;
+}
+function queueImage(image) {
   if (!wantsBills()) return { sent: false, reason: 'off' };
   if (!image || !image.hash) return { sent: false, reason: 'no_image' };
   // ใส่กรอบก่อน consume: ทำรูปไม่ได้ = การยืนยันยังอยู่
@@ -99,7 +109,29 @@ async function onReceiptImage(image) {
   lastReceipt = { receiptId: r.receiptId, url: null, reused: r.reused, mismatch: false, total: null, at: now };
   log(`receipt image ${r.receiptId} → member ${sess.nickname} (session ${sess.sessionId})`);
   kick(); changed();
-  return { sent: true };
+  return { sent: true, receiptId: r.receiptId };
+}
+
+// ---- ไม่พิมพ์กระดาษ ----
+// ข้อมูลที่เซียมซี/ตัวอ่านบิลต้องรู้เมื่อติดตั้งตัวส่งต่อแล้ว (null = ไม่ได้ติดตั้ง ทุกอย่างเหมือนเดิม)
+function relayInfo() {
+  try { return relay && relay.installed() ? { realPrinter: relay.realPrinter(), copiesDir: relay.copiesDir(), heartbeatFile: relay.heartbeatFile() } : null; } catch (e) { return null; }
+}
+
+// เปิดโหมดเก็บบิลอยู่จริงไหม (ตัวส่งต่อรุ่นเก่าเก็บไม่เป็น)
+function saving() { return !!(cfg.saveBills && relay && relay.installed() && relay.upToDate()); }
+function overlay(m) { try { if (ctx.showOverlay) ctx.showOverlay(m); } catch (e) { /* ignore */ } }
+
+function onSessionOverlay(m) {
+  overlay(saving() && (m.state === 'sending' || m.state === 'sent') ? { ...m, noPaper: true } : m);
+  changed();
+}
+
+const PRINT_MSG = { none: 'ยังไม่มีบิลที่เก็บไว้', no_relay: 'ตัวส่งต่อไม่ทำงาน' };
+function printLastBill() {
+  const r = relay ? relay.printLast() : 'no_relay';
+  try { if (r !== 'ok' && ctx.notify) ctx.notify('พิมพ์บิลล่าสุดไม่ได้', PRINT_MSG[r]); } catch (e) { /* ignore */ }
+  return r;
 }
 
 // ตัวช่วยคัดลอกไฟล์บิล (ติดตั้งจากหน้าตั้งค่าเซียมซี) ทำงานอยู่ไหม — ไม่รู้ = null
@@ -136,14 +168,14 @@ function kick() { setTimeout(() => { drain().catch(() => {}); }, 50); }
 function getState() {
   const ready = config.readiness(cfg);
   const { shopKey, ...rest } = cfg;
-  return { config: { ...rest, hasShopKey: !!shopKey }, ready: ready.ready, missing: ready.missing, helperOk: helperOk(), pending: outbox ? outbox.size() : 0, lastSend, lastReceipt, lastMember, session: sessions ? sessions.state() : null, phoneHotkey: { active: phoneKey, error: phoneKeyError } };
+  return { config: { ...rest, hasShopKey: !!shopKey }, ready: ready.ready, missing: ready.missing, helperOk: helperOk(), relay: relay ? { installed: relay.installed(), alive: relay.alive(), upToDate: relay.upToDate(), hotkey: printKey, hotkeyError: printKeyError } : null, pending: outbox ? outbox.size() : 0, lastSend, lastReceipt, lastMember, session: sessions ? sessions.state() : null, phoneHotkey: { active: phoneKey, error: phoneKeyError } };
 }
 
 // next.shopKey: undefined/'' = คงค่าเดิม (หน้าตั้งค่าไม่ส่ง key เดิมกลับไปแสดง)
 function applyConfig(next) {
   const n = next && typeof next === 'object' ? next : {};
-  if (n.scanHotkey !== undefined) {
-    const hk = config.normalizeHotkey(n.scanHotkey);
+  if (n.printBillHotkey !== undefined) {
+    const hk = config.normalizeHotkey(n.printBillHotkey);
     if (!hk.ok) return { ok: false, error: config.HOTKEY_ERRORS_TH[hk.error] || 'ปุ่มลัดไม่ถูกต้อง', state: getState() };
   }
   if (n.phoneHotkey !== undefined) {
@@ -157,6 +189,8 @@ function applyConfig(next) {
   if (cfg.enabled) { if (outbox) outbox.resetBackoff(); kick(); }
   try { if (sessions) sessions.configChanged(); } catch (e) { /* ignore */ }
   registerPhoneKey();
+  registerPrintKey();
+  syncRelay();
   changed();
   return { ok: true, state: getState() };
 }
@@ -173,6 +207,54 @@ function registerPhoneKey() {
     else phoneKeyError = 'ลงทะเบียนปุ่มลัดไม่สำเร็จ (ปุ่มนี้อาจถูกโปรแกรมอื่นใช้อยู่)';
   } catch (e) { phoneKeyError = 'ลงทะเบียนปุ่มลัดไม่สำเร็จ: ' + (e && e.message); }
   if (phoneKeyError) log('phone hotkey ' + cfg.phoneHotkey + ': ' + phoneKeyError);
+}
+
+// ปุ่มลัด "พิมพ์บิลล่าสุด" — ลงทะเบียนเฉพาะตอนเปิดโหมดเก็บบิลบนเครื่องที่ติดตั้งตัวส่งต่อ
+function registerPrintKey() {
+  const gs = ctx && ctx.globalShortcut;
+  try { if (printKey && gs) gs.unregister(printKey); } catch (e) { /* ignore */ }
+  printKey = ''; printKeyError = null;
+  if (!gs || !cfg.printBillHotkey || !saving()) return;
+  try {
+    if (gs.isRegistered(cfg.printBillHotkey)) printKeyError = 'ปุ่มนี้ถูกใช้โดยฟังก์ชันอื่นอยู่แล้ว';
+    else if (gs.register(cfg.printBillHotkey, () => { try { printLastBill(); } catch (e) { /* ignore */ } })) printKey = cfg.printBillHotkey;
+    else printKeyError = 'ลงทะเบียนปุ่มลัดไม่สำเร็จ (ปุ่มนี้อาจถูกโปรแกรมอื่นใช้อยู่)';
+  } catch (e) { printKeyError = 'ลงทะเบียนปุ่มลัดไม่สำเร็จ: ' + (e && e.message); }
+  if (printKeyError) log('print-bill hotkey ' + cfg.printBillHotkey + ': ' + printKeyError);
+}
+
+// บอกตัวส่งต่อว่าให้เก็บบิลต่อไป ; ติดตั้ง/ถอดขณะโปรแกรมเปิดอยู่ = ลงปุ่มลัดใหม่
+function syncRelay() {
+  if (!relay) return;
+  const on = saving();
+  relay.keep(on);
+  if (on !== relayInstalled) { relayInstalled = on; registerPrintKey(); changed(); }
+}
+
+// ติดตั้ง/คืนค่าตัวส่งต่อ: สคริปต์ขอสิทธิ์ผู้ดูแลเอง แล้วถามในหน้าต่างของมัน
+function runRelayScript(name, args = '') {
+  const dir = ctx && ctx.relayScripts;
+  if (!dir) return { ok: false, error: 'ไม่พบสคริปต์ติดตั้ง' };
+  try {
+    // ห้ามใช้ detached: PowerShell ที่ไม่มีคอนโซลจะจบทันทีโดยไม่รันสคริปต์ → ให้ Start-Process เปิดหน้าต่างใหม่ที่มองเห็นแทน
+    const file = path.join(dir, name).replace(/'/g, "''");
+    const cmd = `Start-Process powershell.exe -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File "${file}"${args}'`;
+    const child = (ctx.spawn || require('child_process').spawn)('powershell.exe', ['-NoProfile', '-Command', cmd], { stdio: 'ignore', windowsHide: true });
+    if (child && child.on) child.on('error', (e) => log('relay script failed: ' + e.message));
+    return { ok: true };
+  } catch (e) { return { ok: false, error: e && e.message }; }
+}
+
+// ปุ่มเดียวในหน้าตั้งค่า: เปิด/ปิดโหมดไม่พิมพ์บิล ; ตัวส่งต่อยังไม่มี/รุ่นเก่า/ค้าง = ติดตั้งใหม่ให้เลย
+function setPaperless(on) {
+  applyConfig({ saveBills: !!on });
+  const need = !!on && !(relay && relay.installed() && relay.upToDate() && relay.alive());
+  const r = need ? runRelayScript('setup-relay.ps1', ' -Reinstall') : { ok: true };
+  return { ...r, installing: need && r.ok, state: getState() };
+}
+function restorePrinter() {
+  applyConfig({ saveBills: false });
+  return runRelayScript('remove-relay.ps1');
 }
 
 function openPhonePrompt() {
@@ -240,12 +322,13 @@ function trayItems() {
   const items = [{ label: `🪪 สมาชิก LINE: ${s}${p}${h}`, click: () => { try { openSettings(); } catch (e) { /* ignore */ } } }];
   if (cfg.enabled && cfg.displayConfirm && config.readiness(cfg).ready) items.push({ label: `📞 พิมพ์เบอร์สมาชิก${phoneKey ? ' (' + phoneKey + ')' : ''}`, click: () => { try { openPhonePrompt(); } catch (e) { /* ignore */ } } });
   const st = sessions ? sessions.state() : null;
+  if (saving()) items.push({ label: '🧾 พิมพ์บิลล่าสุด' + (printKey ? ' (' + printKey + ')' : ''), click: () => { try { printLastBill(); } catch (e) { /* ignore */ } } });
   if (st && st.phase === 'confirmed') items.push({ label: `❌ ยกเลิกสมาชิกที่ยืนยันไว้ (คุณ ${st.nickname})`, click: () => { cancelSession(); } });
   return items;
 }
 
 // แคชเชียร์ยกเลิก (ลูกค้าเลิกซื้อ / ยืนยันผิดคน) — บิลถัดไปจะไม่เข้า LINE ของคนนั้น
-function cancelSession() { try { const had = sessions && sessions.cancel(); if (had) log('session cancelled by cashier'); changed(); return !!had; } catch (e) { return false; } }
+function cancelSession() { try { dropNoPaper(); const had = sessions && sessions.cancel(); if (had) log('session cancelled by cashier'); changed(); return !!had; } catch (e) { return false; } }
 
 // จอลูกค้า (custdisplay → qrlock.showCart): มีรายการ/กำลังจ่าย = ลูกค้าอยู่หน้าเคาน์เตอร์
 function onCart(msg) {
@@ -268,8 +351,12 @@ function init(context) {
   client = createClient({ getConfig: () => cfg, fetchFn: ctx.fetch || globalThis.fetch });
   sessions = createSessionManager({
     client, getConfig: () => cfg, log,
-    showOverlay: (m) => { try { if (ctx.showOverlay) ctx.showOverlay(m); } catch (e) { /* ignore */ } changed(); }
+    showOverlay: (m) => { try { onSessionOverlay(m); } catch (e) { /* ignore */ } }
   });
+    relay = createRelayClient({ dir: ctx.relayDir || path.join(process.env.LOCALAPPDATA || dir, 'PosHero', 'relay'), log });
+  relayInstalled = false;
+  relayTimer = setInterval(() => { try { syncRelay(); } catch (e) { /* ignore */ } }, RELAY_POLL_MS);
+  if (relayTimer.unref) relayTimer.unref();
   sendTimer = setInterval(() => { drain().catch(() => {}); }, SEND_EVERY_MS);
   if (sendTimer.unref) sendTimer.unref();
   if (ctx.ipcMain) {
@@ -279,12 +366,15 @@ function init(context) {
     ctx.ipcMain.handle('member:cancel-session', () => ({ ok: cancelSession() }));
     ctx.ipcMain.handle('member:phone-submit', async (_e, phone) => { try { return await submitPhone(phone); } catch (e) { return { ok: false, message: PHONE_MSG.offline }; } });
     ctx.ipcMain.handle('member:phone-close', () => { closePhonePrompt(); return { ok: true }; });
+    ctx.ipcMain.handle('member:paperless', (_e, on) => { try { return setPaperless(on); } catch (e) { return { ok: false, error: e && e.message, state: getState() }; } });
+    ctx.ipcMain.handle('member:relay-remove', () => restorePrinter());
     ctx.ipcMain.handle('member:retry', () => { try { if (outbox) outbox.resetBackoff(); kick(); } catch (e) { /* ignore */ } return { ok: true }; });
   }
   registerPhoneKey();
+  syncRelay();
   log(`init enabled=${cfg.enabled} branch=${cfg.branch || '-'} pending=${outbox.size()}`);
 }
 
-function shutdown() { try { if (ctx && ctx.globalShortcut && phoneKey) ctx.globalShortcut.unregister(phoneKey); } catch (e) { /* ignore */ } try { closePhonePrompt(); } catch (e) { /* ignore */ } try { if (sessions) sessions.shutdown(); } catch (e) { /* ignore */ } try { if (sendTimer) clearInterval(sendTimer); if (outbox) outbox.flush(); } catch (e) { /* ignore */ } }
+function shutdown() { try { if (relayTimer) clearInterval(relayTimer); if (relay) relay.keep(false); if (ctx && ctx.globalShortcut && printKey) ctx.globalShortcut.unregister(printKey); } catch (e) { /* ignore */ } try { if (ctx && ctx.globalShortcut && phoneKey) ctx.globalShortcut.unregister(phoneKey); } catch (e) { /* ignore */ } try { closePhonePrompt(); } catch (e) { /* ignore */ } try { if (sessions) sessions.shutdown(); } catch (e) { /* ignore */ } try { if (sendTimer) clearInterval(sendTimer); if (outbox) outbox.flush(); } catch (e) { /* ignore */ } }
 
-module.exports = { init, shutdown, wantsBills, partForBills, onReceiptImage, onCart, cancelSession, openPhonePrompt, submitPhone, trayItems, openSettings, getState, applyConfig, _drain: drain, _sessions: () => sessions };
+module.exports = { init, shutdown, wantsBills, partForBills, onReceiptImage, printLastBill, relayInfo, onCart, cancelSession, openPhonePrompt, submitPhone, trayItems, openSettings, getState, applyConfig, _drain: drain, _sessions: () => sessions };

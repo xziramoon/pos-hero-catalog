@@ -38,6 +38,18 @@
   <div class="status" id="status">กำลังโหลด…</div>
 
   <fieldset>
+    <legend>โหมดไม่พิมพ์บิล</legend>
+    <div id="relayStatus"></div>
+    <div class="bar"><button class="primary" id="paperOn">เปิดโหมดไม่พิมพ์บิล</button><button id="paperOff">กลับไปพิมพ์ทุกบิล</button></div>
+    <div class="hint">กดปุ่มเดียว ระบบติดตั้งให้เอง (กด Yes ในหน้าต่างขอสิทธิ์) · คิดเงินแล้วลิ้นชักเปิด บิลไม่ออกจนกว่าจะกดพิมพ์</div>
+    <label for="printBillHotkey">ปุ่มลัด "พิมพ์บิลล่าสุด"</label>
+    <input type="text" id="printBillHotkey" class="hk" readonly placeholder="คลิกแล้วกดปุ่มที่ต้องการ">
+    <div class="hint">คลิกช่องแล้วกดปุ่มจริง · ต้องมี Ctrl หรือ Alt · กด Backspace = ปิดปุ่มลัด (ยังกดจากเมนูถาดได้)</div>
+    <div class="hint">เปลี่ยนปุ่มลัดแล้วกด "บันทึก" ด้านล่าง · ถ้าพิมพ์ไม่ออกเลย ให้กด "คืนเครื่องพิมพ์แบบเดิม"</div>
+    <div class="bar"><button id="relayRemove">คืนเครื่องพิมพ์แบบเดิม</button></div>
+  </fieldset>
+
+  <fieldset>
     <legend>การทำงาน</legend>
     <div class="check"><input type="checkbox" id="enabled"><label for="enabled" style="margin:0">เปิดระบบสมาชิก LINE</label></div>
     <div class="hint">ต้องตั้งโหมดเซียมซีเป็น "เปิด" และติดตั้งตัวช่วยอ่านบิลแล้ว (อ่านบิลทางเดียวกับเซียมซี)</div>
@@ -75,9 +87,6 @@
 
   <fieldset>
     <legend>ปุ่มลัด</legend>
-    <label for="scanHotkey">ปุ่มลัดเปิดหน้าต่างสแกนสมาชิก/คูปอง</label>
-    <input type="text" id="scanHotkey" class="hk" readonly placeholder="คลิกแล้วกดปุ่มที่ต้องการ">
-    <div class="hint">คลิกช่องแล้วกดปุ่มจริง เช่น Ctrl+Alt+M · ต้องมี Ctrl หรือ Alt (ปุ่มเดี่ยวจะชนกับ Sea &amp; Hill) · กด Backspace = ปิดปุ่มลัด · ใช้งานได้ในเฟสบัตรสมาชิก</div>
     <label for="phoneHotkey">ปุ่มลัดเปิดช่องพิมพ์เบอร์โทรสมาชิก (ลูกค้าบอกเบอร์ที่เคาน์เตอร์)</label>
     <input type="text" id="phoneHotkey" class="hk" readonly placeholder="คลิกแล้วกดปุ่มที่ต้องการ">
     <div class="hint">เช่น Ctrl+Alt+P · กด Backspace = ปิดปุ่มลัด (ยังเปิดจากเมนูถาดได้) · ใช้ได้หลังบันทึกและตั้งค่าครบ</div>
@@ -96,7 +105,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var fields = ['branch', 'posId', 'workerUrl', 'qrMode', 'liffId', 'oaId'];
   var checks = ['enabled', 'displayConfirm', 'printQr'];
-  var hotkey = '', phoneHotkey = '';
+  var printBillHotkey = '', phoneHotkey = '';
   var loaded = false;
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
@@ -104,8 +113,15 @@
   function timeStr(ms) { if (!ms) return ''; var d = new Date(ms); return d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }); }
 
   function renderStatus(s) {
-    var c = s.config, h;
-    if (!c.enabled) h = '<b>ปิดอยู่</b> — บิลพิมพ์ตามปกติ ไม่มี QR';
+    var c = s.config, h, r = s.relay || {};
+    var paperless = !!(c.saveBills && r.installed && r.upToDate && r.alive);
+    var paper = paperless ? '<b class="ok">เปิดอยู่ ✓ บิลไม่พิมพ์จนกว่าจะกดพิมพ์</b>' : 'ปิดอยู่ — ทุกบิลพิมพ์ตามปกติ';
+    if (r.installed && !r.alive) paper = '<b class="warn">ตัวส่งต่อไม่ทำงาน บิลจะค้างคิว</b> กด "เปิดโหมดไม่พิมพ์บิล" เพื่อติดตั้งใหม่ หรือกดคืนเครื่องพิมพ์แบบเดิม';
+    else if (c.saveBills && !paperless) paper = '<b class="warn">ยังติดตั้งไม่เสร็จ — ตอนนี้ยังพิมพ์ทุกบิล</b> กด "เปิดโหมดไม่พิมพ์บิล" อีกครั้ง';
+    if (r.hotkeyError) paper += '<br><b class="warn">ปุ่มลัดใช้ไม่ได้:</b> ' + esc(r.hotkeyError);
+    $('relayStatus').innerHTML = paper;
+    $('paperOn').disabled = paperless; $('paperOff').disabled = !c.saveBills; $('relayRemove').disabled = !r.installed;
+    if (!c.enabled) h = '<b>ระบบสมาชิก LINE ปิดอยู่</b> — ไม่มี QR ไม่ส่งใบเสร็จเข้า LINE';
     else if (!s.ready) h = '<b class="warn">ตั้งค่ายังไม่ครบ:</b> ' + esc(s.missing.join(', '));
     else h = '<b class="ok">ทำงานอยู่</b> — สาขา' + (c.branch === 'W' ? 'วงเวียน' : 'แยกคลองยาง');
     var small = [];
@@ -129,7 +145,7 @@
     var c = s.config;
     fields.forEach(function (k) { $(k).value = c[k] || ''; });
     checks.forEach(function (k) { $(k).checked = !!c[k]; });
-    hotkey = c.scanHotkey || ''; $('scanHotkey').value = hotkey || '(ปิด)';
+    printBillHotkey = c.printBillHotkey || ''; $('printBillHotkey').value = printBillHotkey || '(ปิด)';
     phoneHotkey = c.phoneHotkey || ''; $('phoneHotkey').value = phoneHotkey || '(ปิด)';
     $('shopKey').placeholder = c.hasShopKey ? '•••••••• (ตั้งไว้แล้ว — เว้นว่าง = ใช้ค่าเดิม)' : 'วาง Shop Key';
   }
@@ -147,17 +163,19 @@
     });
   }
   capture($('phoneHotkey'), function (v) { phoneHotkey = v; });
-  $('scanHotkey').addEventListener('keydown', function (e) {
-    e.preventDefault();
-    if (e.key === 'Backspace' || e.key === 'Delete') { hotkey = ''; this.value = '(ปิด)'; return; }
-    if (['Control', 'Alt', 'Shift', 'Meta', 'AltGraph'].indexOf(e.key) >= 0) return;
-    var key = KEYMAP[e.key] || (/^F\d{1,2}$/.test(e.key) ? e.key : (e.code && /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : (e.code && /^Digit\d$/.test(e.code) ? e.code.slice(5) : e.key)));
-    var mods = []; if (e.ctrlKey) mods.push('Ctrl'); if (e.altKey) mods.push('Alt'); if (e.shiftKey) mods.push('Shift');
-    hotkey = mods.concat([key]).join('+'); this.value = hotkey;
-  });
-
+  capture($('printBillHotkey'), function (v) { printBillHotkey = v; });
+  function setPaper(on) {
+    api.paperless(on).then(function (r) {
+      if (r && r.state) renderStatus(r.state);
+      if (!r || !r.ok) { msg('ทำไม่สำเร็จ: ' + ((r && r.error) || ''), 'err'); return; }
+      msg(r.installing ? 'กด Yes ในหน้าต่างที่เด้งขึ้นมา แล้วทำตามที่บอก' : (on ? 'เปิดแล้ว' : 'ปิดแล้ว ทุกบิลพิมพ์ตามปกติ'), 'ok');
+    });
+  }
+  $('paperOn').onclick = function () { setPaper(true); };
+  $('paperOff').onclick = function () { setPaper(false); };
+  $('relayRemove').onclick = function () { api.relayRemove().then(function (r) { msg(r && r.ok ? 'กดอนุญาตในหน้าต่างที่เด้งขึ้นมา' : 'เปิดตัวคืนค่าไม่ได้: ' + ((r && r.error) || ''), r && r.ok ? 'ok' : 'err'); }); };
   $('save').onclick = function () {
-    var next = { scanHotkey: hotkey, phoneHotkey: phoneHotkey };
+    var next = { printBillHotkey: printBillHotkey, phoneHotkey: phoneHotkey };
     fields.forEach(function (k) { next[k] = $(k).value.trim(); });
     checks.forEach(function (k) { next[k] = $(k).checked; });
     var key = $('shopKey').value.trim(); if (key) next.shopKey = key;
