@@ -20,7 +20,7 @@ fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ posPrinter: 'Sh
 const stubs = `
 $ErrorActionPreference = 'Stop'
 function Note($t) { Add-Content -LiteralPath '${calls}' -Value $t -Encoding UTF8 }
-function Get-Printer { param($Name) if ($Name -like '*(POS Hero)') { return $null }; [pscustomobject]@{ Name = $Name; PortName = 'USB001'; DriverName = 'drv' } }
+function Get-Printer { param($Name) [pscustomobject]@{ Name = $Name; PortName = $(if ($Name -like '*(POS Hero)') { 'USB001' } else { 'POSHERO_RELAY' }); DriverName = 'drv' } }
 function Add-Printer { param($Name, $DriverName, $PortName) Note "add-printer $Name $PortName" }
 function Remove-Printer { param($Name) Note "remove-printer $Name" }
 function Set-Printer { param($Name, $PortName) Note "set-port $Name $PortName" }
@@ -47,8 +47,11 @@ execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Fi
 
 const log = fs.readFileSync(calls, 'utf8').replace(/﻿/g, '').split(/\r?\n/).filter(Boolean);
 const at = (s) => log.findIndex((l) => l.startsWith(s));
-assert.ok(at('set-port Shop Receipt USB001') >= 0, 'old relay removed first: ' + log.join(' / '));
-assert.ok(at('set-port Shop Receipt POSHERO_RELAY') > at('set-port Shop Receipt USB001'), 'then installed again on the same printer: ' + log.join(' / '));
+// อัปเกรด = เปลี่ยนแค่ตัวส่งต่อ: ห้ามลบ/สร้างคิวเครื่องพิมพ์ (POS Hero เฝ้าคิวอยู่ Windows จะค้างการลบแล้วคิวหายทีหลัง)
+assert.ok(!log.some((l) => /^(remove-printer|remove-port|add-printer)/.test(l)), 'printer queues are left alone: ' + log.join(' / '));
+assert.ok(!log.includes('set-port Shop Receipt USB001'), 'POS never goes back and forth: ' + log.join(' / '));
+assert.ok(at('stop-task') >= 0 && at('start-task') > at('stop-task'), 'old relay stopped, new one started: ' + log.join(' / '));
+assert.strictEqual(fs.readFileSync(path.join(dir, 'pos-relay.ps1'), 'utf8'), fs.readFileSync(path.join(scripts, 'pos-relay.ps1'), 'utf8'), 'new relay script copied');
 assert.ok(!log.some((l) => /^asked .*(เลข)/.test(l)), 'never asks which printer: ' + log.join(' / '));
 assert.strictEqual(JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8').replace(/^﻿/, '')).posPrinter, 'Shop Receipt');
 // ตัวใหม่ไม่ขึ้น: สัญญาณชีพที่ตัวเก่าทิ้งไว้ต้องไม่ถูกนับ → ย้อนกลับ POS พิมพ์ตรงเครื่องจริง

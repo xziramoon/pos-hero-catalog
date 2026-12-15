@@ -24,35 +24,47 @@ if (-not $isAdmin) {
 
 try {
     $configPath = Join-Path $Dir 'config.json'
-    if ($Reinstall -and (Test-Path -LiteralPath $configPath)) {
-        $PosPrinter = (Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json).posPrinter
-        Write-Host "พบตัวส่งต่อเดิมบน '$PosPrinter' จะถอดแล้วติดตั้งใหม่ (ไม่ต้องเลือกเครื่องพิมพ์อีก)"
-        & (Join-Path $PSScriptRoot 'remove-relay.ps1') -Dir $Dir -NoPause
-        if (Test-Path -LiteralPath $configPath) { throw 'ติดตั้งอยู่แล้ว และถอดตัวเดิมไม่สำเร็จ' }
+    $upgrade = $Reinstall -and (Test-Path -LiteralPath $configPath)
+    if ((Test-Path -LiteralPath $configPath) -and -not $upgrade) { throw 'ติดตั้งอยู่แล้ว ถ้าจะติดตั้งใหม่ ให้รันตัวคืนค่า (relay-remove) ก่อน' }
+
+    if ($upgrade) {
+        # อัปเกรด/ซ่อม: เปลี่ยนแค่ตัวส่งต่อ ไม่ลบหรือสร้างคิวใหม่ (POS Hero เฝ้าคิวอยู่ ลบแล้ว Windows ค้างการลบ คิวจะหายทีหลัง)
+        $old = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        $PosPrinter = $old.posPrinter; $real = $old.realPrinter
+        $printer = Get-Printer -Name $PosPrinter
+        Write-Host "พบตัวส่งต่อเดิมบน '$PosPrinter' จะอัปเกรดให้ (ไม่ต้องเลือกเครื่องพิมพ์อีก)"
+        try { Stop-ScheduledTask -TaskName $TaskName } catch {}
+        try {
+            $relayPid = [int](Get-Content -LiteralPath (Join-Path $Dir 'pid.txt'))
+            $p = Get-CimInstance Win32_Process -Filter "ProcessId=$relayPid"
+            if ($p -and $p.CommandLine -like '*pos-relay.ps1*') { Stop-Process -Id $relayPid -Force -Confirm:$false }
+        } catch {}
         for ($i = 0; $i -lt 10 -and (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
+        if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) { throw "ปิดตัวส่งต่อเดิมไม่ได้ (พอร์ต $Port ยังถูกใช้)" }
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'pos-relay.ps1') -Destination (Join-Path $Dir 'pos-relay.ps1') -Force
+        if (-not (Get-Printer -Name $real -ErrorAction SilentlyContinue)) { Add-Printer -Name $real -DriverName $printer.DriverName -PortName $old.origPort }
+    } else {
+        if (-not $PosPrinter) {
+            $printers = @(Get-Printer | Sort-Object Name)
+            Write-Host "`nเครื่องพิมพ์ในเครื่องนี้:"
+            for ($i = 0; $i -lt $printers.Count; $i++) { Write-Host ("  {0}. {1}   [พอร์ต {2}]" -f ($i + 1), $printers[$i].Name, $printers[$i].PortName) }
+            $n = [int](Read-Host "`nพิมพ์เลขของเครื่องพิมพ์ใบเสร็จที่ POS ใช้ แล้วกด Enter")
+            if ($n -lt 1 -or $n -gt $printers.Count) { throw 'เลขไม่ถูกต้อง' }
+            $PosPrinter = $printers[$n - 1].Name
+        }
+        $printer = Get-Printer -Name $PosPrinter
+        if ($printer.PortName -eq $PortName) { throw 'เครื่องพิมพ์นี้ชี้มาที่ตัวส่งต่ออยู่แล้ว' }
+        if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) { throw "พอร์ต $Port ถูกโปรแกรมอื่นใช้อยู่" }
+        $real = "$PosPrinter (POS Hero)"
+
+        New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'pos-relay.ps1') -Destination (Join-Path $Dir 'pos-relay.ps1') -Force
+        # เขียน config ก่อนแตะเครื่องพิมพ์ ให้ตัวคืนค่าย้อนได้แม้ติดตั้งไม่จบ
+        @{ posPrinter = $PosPrinter; realPrinter = $real; origPort = $printer.PortName; port = $Port; user = $User } | ConvertTo-Json | Set-Content -LiteralPath $configPath -Encoding UTF8
+
+        Write-Host "1/4 สร้างคิวเครื่องพิมพ์จริง: $real"
+        if (-not (Get-Printer -Name $real -ErrorAction SilentlyContinue)) { Add-Printer -Name $real -DriverName $printer.DriverName -PortName $printer.PortName }
     }
-    if (Test-Path -LiteralPath $configPath) { throw 'ติดตั้งอยู่แล้ว ถ้าจะติดตั้งใหม่ ให้รันตัวคืนค่า (relay-remove) ก่อน' }
-
-    if (-not $PosPrinter) {
-        $printers = @(Get-Printer | Sort-Object Name)
-        Write-Host "`nเครื่องพิมพ์ในเครื่องนี้:"
-        for ($i = 0; $i -lt $printers.Count; $i++) { Write-Host ("  {0}. {1}   [พอร์ต {2}]" -f ($i + 1), $printers[$i].Name, $printers[$i].PortName) }
-        $n = [int](Read-Host "`nพิมพ์เลขของเครื่องพิมพ์ใบเสร็จที่ POS ใช้ แล้วกด Enter")
-        if ($n -lt 1 -or $n -gt $printers.Count) { throw 'เลขไม่ถูกต้อง' }
-        $PosPrinter = $printers[$n - 1].Name
-    }
-    $printer = Get-Printer -Name $PosPrinter
-    if ($printer.PortName -eq $PortName) { throw 'เครื่องพิมพ์นี้ชี้มาที่ตัวส่งต่ออยู่แล้ว' }
-    if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) { throw "พอร์ต $Port ถูกโปรแกรมอื่นใช้อยู่" }
-    $real = "$PosPrinter (POS Hero)"
-
-    New-Item -ItemType Directory -Force -Path $Dir | Out-Null
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'pos-relay.ps1') -Destination (Join-Path $Dir 'pos-relay.ps1') -Force
-    # เขียน config ก่อนแตะเครื่องพิมพ์ ให้ตัวคืนค่าย้อนได้แม้ติดตั้งไม่จบ
-    @{ posPrinter = $PosPrinter; realPrinter = $real; origPort = $printer.PortName; port = $Port; user = $User } | ConvertTo-Json | Set-Content -LiteralPath $configPath -Encoding UTF8
-
-    Write-Host "1/4 สร้างคิวเครื่องพิมพ์จริง: $real"
-    if (-not (Get-Printer -Name $real -ErrorAction SilentlyContinue)) { Add-Printer -Name $real -DriverName $printer.DriverName -PortName $printer.PortName }
 
     Write-Host '2/4 สร้างพอร์ตในเครื่อง'
     if (-not (Get-PrinterPort -Name $PortName -ErrorAction SilentlyContinue)) { Add-PrinterPort -Name $PortName -PrinterHostAddress '127.0.0.1' -PortNumber $Port }
