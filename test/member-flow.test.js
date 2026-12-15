@@ -432,20 +432,36 @@ const run = async (name, fn) => { await fn(); n++; console.log('PASS ' + name); 
     assert.ok(overlays.some((o) => o.state === 'sent' && o.noPaper), JSON.stringify(overlays));
   });
 
-  await run('ปุ่มติดตั้ง/คืนค่าตัวส่งต่อ: สคริปต์ต้องถูกรันจริง แม้โฟลเดอร์มีเว้นวรรค ภาษาไทย และ \'', async () => {
+  await run('ปุ่มเดียว: เปิดโหมดไม่พิมพ์บิล = บันทึกค่า + ติดตั้ง/อัปเกรดตัวส่งต่อเมื่อจำเป็น ; สคริปต์ต้องถูกรันจริง แม้โฟลเดอร์มีเว้นวรรค ภาษาไทย และ \'', async () => {
     if (process.platform !== 'win32') return;
     const scripts = fs.mkdtempSync(path.join(os.tmpdir(), "relay ปุ่ม a'b-"));
-    for (const n of ['setup-relay.ps1', 'remove-relay.ps1']) fs.writeFileSync(path.join(scripts, n), "Set-Content -LiteralPath \"$PSCommandPath.ran\" -Value ok\r\n");
-    const handlers = {}, realSpawn = require('child_process').spawn;
+    for (const n of ['setup-relay.ps1', 'remove-relay.ps1']) fs.writeFileSync(path.join(scripts, n), "Set-Content -LiteralPath \"$PSCommandPath.ran\" -Value \"ok $args\"\r\n");
+    const handlers = {}, userData = fs.mkdtempSync(path.join(os.tmpdir(), 'member-ipc-')), relayDir = path.join(userData, 'relay');
+    fs.mkdirSync(relayDir);
     member.shutdown();
     // cp.spawn ถูกแทนด้วยของปลอมทั้งไฟล์นี้ — ที่นี่ต้องใช้ตัวจริงเพื่อให้รู้ว่าคำสั่งรันได้
-    member.init({ app: { getPath: () => fs.mkdtempSync(path.join(os.tmpdir(), 'member-ipc-')), isPackaged: false, getVersion: () => 't' }, log: () => {}, fetch: fakeFetch, relayDir: path.join(os.tmpdir(), 'no-relay-here'), relayScripts: scripts, spawn: spawnReal, ipcMain: { handle: (n, fn) => { handlers[n] = fn; }, on() {} } });
-    for (const [ipc, script] of [['member:relay-install', 'setup-relay.ps1'], ['member:relay-remove', 'remove-relay.ps1']]) {
-      assert.deepStrictEqual(await handlers[ipc](), { ok: true });
-      const mark = path.join(scripts, script + '.ran');
-      for (let k = 0; k < 200 && !fs.existsSync(mark); k++) await sleep(100);
-      assert.ok(fs.existsSync(mark), script + ' did not run');
-    }
+    member.init({ app: { getPath: () => userData, isPackaged: false, getVersion: () => 't' }, log: () => {}, fetch: fakeFetch, relayDir, relayScripts: scripts, spawn: spawnReal, ipcMain: { handle: (n, fn) => { handlers[n] = fn; }, on() {} } });
+    const mark = (n) => path.join(scripts, n + '.ran');
+    const waitFor = async (n) => { for (let k = 0; k < 200 && !fs.existsSync(mark(n)); k++) await sleep(100); await sleep(200); assert.ok(fs.existsSync(mark(n)), n + ' did not run'); return fs.readFileSync(mark(n), 'utf8'); };
+
+    let r = await handlers['member:paperless'](null, true);
+    assert.deepStrictEqual([r.ok, r.installing], [true, true]);
+    assert.strictEqual(r.state.config.saveBills, true);
+    assert.match(await waitFor('setup-relay.ps1'), /-Reinstall/);
+
+    r = await handlers['member:relay-remove']();
+    assert.strictEqual(r.ok, true);
+    await waitFor('remove-relay.ps1');
+    assert.strictEqual(member.getState().config.saveBills, false, 'restoring the printer also turns the mode off');
+
+    fs.writeFileSync(path.join(relayDir, 'config.json'), '{}'); fs.writeFileSync(path.join(relayDir, 'version.txt'), '2'); fs.writeFileSync(path.join(relayDir, 'heartbeat.txt'), '1');
+    fs.unlinkSync(mark('setup-relay.ps1'));
+    r = await handlers['member:paperless'](null, true);
+    assert.deepStrictEqual([r.ok, r.installing], [true, false], 'a healthy relay is not reinstalled');
+    r = await handlers['member:paperless'](null, false);
+    assert.strictEqual(r.state.config.saveBills, false);
+    await sleep(1500);
+    assert.ok(!fs.existsSync(mark('setup-relay.ps1')));
   });
 
   await run('ติดตั้งตัวส่งต่อแล้ว → อ่านบิลจากสำเนาของตัวส่งต่อ ไม่ใช่โฟลเดอร์ตัวช่วยเดิม (ไม่ส่งซ้ำ)', async () => {

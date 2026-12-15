@@ -4,7 +4,7 @@ contextBridge.exposeInMainWorld('memberApi', {
   getState: () => ipcRenderer.invoke('member:get-state'),
   setConfig: (next) => ipcRenderer.invoke('member:set-config', next),
   test: () => ipcRenderer.invoke('member:test'),
-  relayInstall: () => ipcRenderer.invoke('member:relay-install'),
+  paperless: (on) => ipcRenderer.invoke('member:paperless', on),
   relayRemove: () => ipcRenderer.invoke('member:relay-remove'),
   retry: () => ipcRenderer.invoke('member:retry'),
   cancelSession: () => ipcRenderer.invoke('member:cancel-session'),

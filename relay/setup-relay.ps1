@@ -3,7 +3,8 @@
 param(
     [string]$PosPrinter = '',
     [string]$Dir = (Join-Path $env:LOCALAPPDATA 'PosHero\relay'),
-    [string]$User = "$env:USERDOMAIN\$env:USERNAME"
+    [string]$User = "$env:USERDOMAIN\$env:USERNAME",
+    [switch]$Reinstall    # ติดตั้งอยู่แล้ว = ถอดแล้วติดตั้งใหม่บนเครื่องพิมพ์เดิม (ใช้ตอนอัปเกรด/ตัวส่งต่อค้าง)
 )
 
 $ErrorActionPreference = 'Stop'
@@ -14,14 +15,22 @@ $Port = 9100
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin) {
     # ส่งโฟลเดอร์/ผู้ใช้ของคนที่ใช้งานจริงไปด้วย (บัญชีแอดมินอาจเป็นคนละบัญชี)
+    $again = if ($Reinstall) { ' -Reinstall' } else { '' }
     try {
-        Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -PosPrinter `"$PosPrinter`" -Dir `"$Dir`" -User `"$User`""
+        Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -PosPrinter `"$PosPrinter`" -Dir `"$Dir`" -User `"$User`"$again"
     } catch { Write-Host 'ต้องกด Yes ในหน้าต่างขอสิทธิ์ผู้ดูแล ลองกดปุ่มอีกครั้ง' -ForegroundColor Yellow; Read-Host 'กด Enter เพื่อปิด' }
     return
 }
 
 try {
     $configPath = Join-Path $Dir 'config.json'
+    if ($Reinstall -and (Test-Path -LiteralPath $configPath)) {
+        $PosPrinter = (Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json).posPrinter
+        Write-Host "พบตัวส่งต่อเดิมบน '$PosPrinter' จะถอดแล้วติดตั้งใหม่ (ไม่ต้องเลือกเครื่องพิมพ์อีก)"
+        & (Join-Path $PSScriptRoot 'remove-relay.ps1') -Dir $Dir -NoPause
+        if (Test-Path -LiteralPath $configPath) { throw 'ติดตั้งอยู่แล้ว และถอดตัวเดิมไม่สำเร็จ' }
+        for ($i = 0; $i -lt 10 -and (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
+    }
     if (Test-Path -LiteralPath $configPath) { throw 'ติดตั้งอยู่แล้ว ถ้าจะติดตั้งใหม่ ให้รันตัวคืนค่า (relay-remove) ก่อน' }
 
     if (-not $PosPrinter) {
@@ -54,6 +63,8 @@ try {
     $trg = New-ScheduledTaskTrigger -AtLogOn -User $User
     $pri = New-ScheduledTaskPrincipal -UserId $User -LogonType Interactive -RunLevel Limited
     $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 99 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew
+    # สัญญาณชีพที่ตัวเก่าทิ้งไว้ต้องไม่ถูกนับว่าตัวใหม่ทำงานแล้ว
+    Remove-Item -LiteralPath (Join-Path $Dir 'heartbeat.txt') -Force -ErrorAction SilentlyContinue
     Register-ScheduledTask -TaskName $TaskName -Action $act -Trigger $trg -Principal $pri -Settings $set -Force | Out-Null
     Start-ScheduledTask -TaskName $TaskName
     $beat = Join-Path $Dir 'heartbeat.txt'

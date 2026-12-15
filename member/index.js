@@ -232,17 +232,29 @@ function syncRelay() {
 }
 
 // ติดตั้ง/คืนค่าตัวส่งต่อ: สคริปต์ขอสิทธิ์ผู้ดูแลเอง แล้วถามในหน้าต่างของมัน
-function runRelayScript(name) {
+function runRelayScript(name, args = '') {
   const dir = ctx && ctx.relayScripts;
   if (!dir) return { ok: false, error: 'ไม่พบสคริปต์ติดตั้ง' };
   try {
     // ห้ามใช้ detached: PowerShell ที่ไม่มีคอนโซลจะจบทันทีโดยไม่รันสคริปต์ → ให้ Start-Process เปิดหน้าต่างใหม่ที่มองเห็นแทน
     const file = path.join(dir, name).replace(/'/g, "''");
-    const cmd = `Start-Process powershell.exe -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File "${file}"'`;
+    const cmd = `Start-Process powershell.exe -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File "${file}"${args}'`;
     const child = (ctx.spawn || require('child_process').spawn)('powershell.exe', ['-NoProfile', '-Command', cmd], { stdio: 'ignore', windowsHide: true });
     if (child && child.on) child.on('error', (e) => log('relay script failed: ' + e.message));
     return { ok: true };
   } catch (e) { return { ok: false, error: e && e.message }; }
+}
+
+// ปุ่มเดียวในหน้าตั้งค่า: เปิด/ปิดโหมดไม่พิมพ์บิล ; ตัวส่งต่อยังไม่มี/รุ่นเก่า/ค้าง = ติดตั้งใหม่ให้เลย
+function setPaperless(on) {
+  applyConfig({ saveBills: !!on });
+  const need = !!on && !(relay && relay.installed() && relay.upToDate() && relay.alive());
+  const r = need ? runRelayScript('setup-relay.ps1', ' -Reinstall') : { ok: true };
+  return { ...r, installing: need && r.ok, state: getState() };
+}
+function restorePrinter() {
+  applyConfig({ saveBills: false });
+  return runRelayScript('remove-relay.ps1');
 }
 
 function openPhonePrompt() {
@@ -354,8 +366,8 @@ function init(context) {
     ctx.ipcMain.handle('member:cancel-session', () => ({ ok: cancelSession() }));
     ctx.ipcMain.handle('member:phone-submit', async (_e, phone) => { try { return await submitPhone(phone); } catch (e) { return { ok: false, message: PHONE_MSG.offline }; } });
     ctx.ipcMain.handle('member:phone-close', () => { closePhonePrompt(); return { ok: true }; });
-    ctx.ipcMain.handle('member:relay-install', () => runRelayScript('setup-relay.ps1'));
-    ctx.ipcMain.handle('member:relay-remove', () => runRelayScript('remove-relay.ps1'));
+    ctx.ipcMain.handle('member:paperless', (_e, on) => { try { return setPaperless(on); } catch (e) { return { ok: false, error: e && e.message, state: getState() }; } });
+    ctx.ipcMain.handle('member:relay-remove', () => restorePrinter());
     ctx.ipcMain.handle('member:retry', () => { try { if (outbox) outbox.resetBackoff(); kick(); } catch (e) { /* ignore */ } return { ok: true }; });
   }
   registerPhoneKey();
