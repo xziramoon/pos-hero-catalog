@@ -11,19 +11,22 @@ const main = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]
 const a = main.indexOf('var RISU=(function(){'), b = main.indexOf('var NEW=(function(){');
 assert.ok(a >= 0 && b > a, 'RISU module not found');
 
-function rig(healthResponses) {
+function rig(healthResponses, slotBox) {
   const posted = [], medias = [], els = [];
-  const frame = { style: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k] || null; }, removeAttribute(k) { delete this.attrs[k]; },
+  const mk = () => ({ style: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k] || null; }, removeAttribute(k) { delete this.attrs[k]; },
     get src() { return this.attrs.src; }, set src(v) { this.attrs.src = v; },
-    contentWindow: { postMessage: (m) => posted.push(m.type), document: { querySelectorAll: () => [{ set muted(v) { medias.push('muted=' + v); }, pause() { medias.push('pause'); } }] } } };
+    contentWindow: { postMessage: (m) => posted.push(m.type), document: { querySelectorAll: () => [{ set muted(v) { medias.push('muted=' + v); }, pause() { medias.push('pause'); } }] } } });
+  const frames = []; let frame = null;
   let n = 0; const changes = [];
   const ctx = vm.createContext({
-    document: { createElement: () => frame, body: { appendChild: (e) => els.push(e) } },
+    document: { createElement: () => { const f = mk(); frames.push(f); if (!frame) frame = f; return f; }, body: { appendChild: (e) => els.push(e) },
+      querySelector: () => slotBox ? { offsetWidth: slotBox.w, offsetHeight: slotBox.h, clientLeft: 3, clientTop: 3, clientWidth: slotBox.w - 6, clientHeight: slotBox.h - 6, getBoundingClientRect: () => ({ left: 100, top: 200 }) } : null },
+    getComputedStyle: () => ({ borderRadius: '16px' }),
     fetch: () => { const r = healthResponses[Math.min(n++, healthResponses.length - 1)]; return r === 'down' ? Promise.reject(new Error('x')) : Promise.resolve({ ok: r !== 'bad', json: () => Promise.resolve(r === 'ok' ? { ok: true } : { ok: false }) }); },
     setInterval: () => 1, clearInterval() {}, console
   });
   vm.runInContext(main.slice(a, b) + '\nthis.RISU = RISU;', ctx);
-  return { RISU: ctx.RISU, frame, posted, medias, els, changes };
+  return { RISU: ctx.RISU, get frame() { return frame; }, frames, posted, medias, els, changes };
 }
 const tick = () => new Promise((r) => setImmediate(r));
 
@@ -52,10 +55,28 @@ const tick = () => new Promise((r) => setImmediate(r));
   assert.strictEqual(t.RISU.active(), false); assert.strictEqual(t.frame.style.display, 'none'); assert.strictEqual(t.frame.src, undefined);
   for (const bad of [['bad'], ['down']]) { const u = rig(bad); u.RISU.start(); await tick(); await tick(); assert.strictEqual(u.RISU.active(), false); u.RISU.sync({ screen: 'welcome' }); assert.strictEqual(u.els.length, 0, 'ไม่ active ต้องไม่สร้าง iframe'); }
 
+  // หน้ารายการ: iframe ถาวรวางทับช่องโฆษณา (zone=items) ไม่สร้างใหม่ทุกครั้งที่หน้าวาดใหม่ และซ่อนเมื่อไปหน้าอื่น/ไม่มีช่อง/ช่องเล็กเกิน
+  t = rig(['ok'], { w: 300, h: 200 }); t.RISU.start(); await tick(); await tick();
+  t.RISU.sync({ screen: 'items' }); t.RISU.place({ screen: 'items' });
+  const fi = t.frames[0];
+  assert.strictEqual(t.frames.length, 1, 'หน้ารายการสร้างแค่ iframe ของตัวเอง ไม่ใช่เต็มจอ');
+  assert.strictEqual(fi.src, '/risu/player?zone=items'); assert.strictEqual(fi.style.display, 'block');
+  assert.strictEqual(fi.style.left, '103px'); assert.strictEqual(fi.style.top, '203px'); assert.strictEqual(fi.style.width, '294px'); assert.strictEqual(fi.style.height, '194px');
+  t.RISU.sync({ screen: 'items' }); t.RISU.place({ screen: 'items' }); // ยิงสินค้าชิ้นต่อไป วาดใหม่
+  assert.strictEqual(t.frames.length, 1, 'ห้ามสร้าง iframe ใหม่ (จะโหลดใหม่ทุกครั้งที่ยิงสินค้า)');
+  t.posted.length = 0; t.medias.length = 0; t.RISU.sync({ screen: 'pay' });
+  assert.strictEqual(fi.style.display, 'none'); assert.ok(t.posted.includes('pause') && t.medias.includes('pause'));
+  t.RISU.place({ screen: 'items' }); t.RISU.hide(); assert.strictEqual(fi.style.display, 'none');
+  t.RISU.place({ screen: 'thanks' }); assert.strictEqual(fi.style.display, 'none', 'ไม่ใช่หน้ารายการ = ไม่แสดง');
+  for (const box of [null, { w: 10, h: 10 }]) { const u = rig(['ok'], box); u.RISU.start(); await tick(); await tick(); u.RISU.place({ screen: 'items' }); assert.ok(!u.frames.length || u.frames[0].style.display !== 'block', 'ไม่มีช่อง/ช่องเล็ก = ไม่แสดง'); }
+  t.RISU.place({ screen: 'items' }); t.RISU.sync({ screen: 'welcome' }); assert.strictEqual(t.frames[0].style.display, 'none', 'หน้าต้อนรับใช้ iframe เต็มจอ ไม่ใช่ของหน้ารายการ');
+
   // โครงสร้างหน้า: ทางไปหน้าจ่ายเงิน/QR (render เดิม) ซ่อน iframe ก่อน, draw() ซิงก์, welcome() ไม่วาดโฆษณาเดิมซ้อน
   assert.ok(/function render\(m\)\{try\{if\(m\.type!=='idle'\)RISU\.hide\(\)\}catch\(e\)\{\}/.test(main), 'render เดิมต้องซ่อน iframe ทุกประเภทยกเว้น idle');
   assert.ok(/function draw\(data\)\{ current = data; try \{ RISU\.sync\(data\)/.test(main), 'draw ต้อง sync iframe');
   assert.ok(/function welcome\(d\) \{\s*if \(RISU\.active\(\)\)/.test(main), 'welcome ต้องข้ามโฆษณาเดิมเมื่อริสุแอดส์ active');
+  assert.ok(/RISU\.place\(data\)/.test(main), 'draw ต้องวาง iframe ทับช่องหลังวาดหน้า');
+  assert.ok(/RISU\.active\(\) \? 'risu-items'/.test(main), 'ช่องหน้ารายการต้องไม่ให้ ADS เดิมวาดซ้อน');
   assert.ok(/RISU\.start\(/.test(main), 'ต้องเริ่มเช็ก health');
   console.log('display-risu-iframe.test.js passed');
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -461,16 +461,24 @@ return {has:has,mount:mount,start:start,cycleMs:cycleMs,peek:eligible,snap:snap,
 /* ริสุแอดส์ (โฆษณาซิงก์ทั้งร้านจากคอมหลังร้าน ผ่านทางผ่าน /risu/* ของเคาน์เตอร์): ใช้เฉพาะหน้าต้อนรับ
    เช็ก /risu/api/health ทุก 30 วิ ไม่ผ่าน = ใช้ ADS เดิมทันที · ออกจากหน้าต้อนรับ = หยุดเสียงแล้วซ่อนก่อนเสมอ (ห้ามมีโฆษณาบนหน้าจ่ายเงิน/QR/ขอบคุณ) */
 var RISU=(function(){
-var ok=false,frame=null,timer=null,onChange=function(){};
+var ok=false,frame=null,fi=null,timer=null,onChange=function(){};
 function media(f){try{var d=f.contentWindow.document;var l=d.querySelectorAll('video,audio');for(var i=0;i<l.length;i++){l[i].muted=true;l[i].pause()}}catch(e){}}
-function post(t){try{frame.contentWindow.postMessage({type:t},'*')}catch(e){}}
+function post(t,f){try{(f||frame).contentWindow.postMessage({type:t},'*')}catch(e){}}
 function ensure(){if(frame)return frame;frame=document.createElement('iframe');frame.id='risu';frame.setAttribute('allow','autoplay');frame.setAttribute('aria-hidden','true');
  frame.style.cssText='position:fixed;left:0;top:0;width:100%;height:100%;border:0;z-index:1;background:#000;display:none';document.body.appendChild(frame);return frame}
 function show(){var f=ensure();if(!f.getAttribute('src'))f.src='/risu/player?zone=idle';f.style.display='block';post('resume')}
-function hide(){if(!frame)return;media(frame);post('pause');frame.style.display='none'}
-function set(n){if(n===ok)return;ok=n;if(!n&&frame){hide();frame.removeAttribute('src')}try{onChange()}catch(e){}}
+function hideFull(){if(!frame)return;media(frame);post('pause');frame.style.display='none'}
+/* หน้ารายการสินค้า: รูปเท่านั้น (zone=items ไม่มีวิดีโอ/เสียง) วางทับ .adslot ที่หน้าวาดไว้ ถ้าไม่มีช่อง/ช่องถูกซ่อนเพราะจอเตี้ย = ซ่อน */
+function hideItems(){if(!fi)return;media(fi);post('pause',fi);fi.style.display='none'}
+function place(d){if(!d||d.screen!=='items'||!ok){hideItems();return}
+ var s=document.querySelector('#app .s-items .adslot');if(!s||s.offsetWidth<20||s.offsetHeight<20){hideItems();return}
+ if(!fi){fi=document.createElement('iframe');fi.id='risuItems';fi.setAttribute('aria-hidden','true');fi.style.cssText='position:fixed;border:0;z-index:1;background:transparent;display:none';document.body.appendChild(fi)}
+ var r=s.getBoundingClientRect(),cs=getComputedStyle(s);fi.style.left=(r.left+s.clientLeft)+'px';fi.style.top=(r.top+s.clientTop)+'px';fi.style.width=s.clientWidth+'px';fi.style.height=s.clientHeight+'px';fi.style.borderRadius=cs.borderRadius;
+ if(!fi.getAttribute('src'))fi.src='/risu/player?zone=items';fi.style.display='block';post('resume',fi)}
+function hide(){hideFull();hideItems()}
+function set(n){if(n===ok)return;ok=n;if(!n){hide();if(frame)frame.removeAttribute('src');if(fi)fi.removeAttribute('src')}try{onChange()}catch(e){}}
 function check(){try{fetch('/risu/api/health',{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){set(!!(j&&j.ok))},function(){set(false)})}catch(e){set(false)}}
-return {active:function(){return ok},sync:function(d){if(d&&d.screen==='welcome'&&ok)show();else hide()},hide:hide,
+return {active:function(){return ok},sync:function(d){if(d&&d.screen==='welcome'&&ok)show();else hideFull();if(!(d&&d.screen==='items'&&ok))hideItems()},place:place,hide:hide,
  start:function(cb){onChange=cb||onChange;check();clearInterval(timer);timer=setInterval(check,30000)}};
 })();
 var NEW=(function(){
@@ -575,7 +583,7 @@ function itemRow(it, no) {
 }
 function items(d) {
   const list = d.items || [];
-  const hasAd = ADS.has('items');
+  const hasAd = ADS.has('items') || RISU.active();
   const last = list[list.length - 1];
   const sum = list.reduce((s, it) => s + lineAmt(it), 0);
   const mismatch = d.mismatch ?? Math.abs(sum - d.total) > 0.005;
@@ -602,7 +610,7 @@ function items(d) {
         <div class="name">${esc(last.name)}</div>
         <div class="bot"><div class="qp">${qty(last.qty)} ${esc(last.unit)} × ฿${money(last.price)}</div>
         <div class="amt">฿${money(lineAmt(last))}</div></div>
-      </section>` : ''}${hasAd ? '<div class="adslot" data-screen="items"></div>' : ''}</div>
+      </section>` : ''}${hasAd ? '<div class="adslot" data-screen="' + (RISU.active() ? 'risu-items' : 'items') + '"></div>' : ''}</div>
     <footer class="tot">
       <div class="top"><div class="lbl">ยอดรวม</div><div class="cnt">${count}</div></div>
       <div class="money"><span class="c">฿</span><span class="v">${money(d.total)}</span></div>
@@ -755,7 +763,7 @@ const INTRO = (() => {
 
 const SCREENS = {welcome, items, pay, thanks};
 let current = null;
-function draw(data){ current = data; try { RISU.sync(data); } catch (e) { /* ริสุแอดส์พังต้องไม่กระทบจอหลัก */ } const app = document.getElementById('app'); app.innerHTML = (SCREENS[data.screen] || welcome)(data); try { ADS.mount(app); } catch (e) { /* โฆษณาพังต้องไม่กระทบหน้าหลัก */ } try { wireVids(app); } catch (e) { /* คลิปพังต้องไม่กระทบหน้าหลัก */ } fitAll(app); try { planIdle(data); } catch (e) { /* ignore */ } }
+function draw(data){ current = data; try { RISU.sync(data); } catch (e) { /* ริสุแอดส์พังต้องไม่กระทบจอหลัก */ } const app = document.getElementById('app'); app.innerHTML = (SCREENS[data.screen] || welcome)(data); try { ADS.mount(app); } catch (e) { /* โฆษณาพังต้องไม่กระทบหน้าหลัก */ } try { wireVids(app); } catch (e) { /* คลิปพังต้องไม่กระทบหน้าหลัก */ } fitAll(app); try { planIdle(data); } catch (e) { /* ignore */ } try { RISU.place(data); } catch (e) { /* ริสุแอดส์พังต้องไม่กระทบจอหลัก */ } }
 function render(data){
   const first = data.screen === 'items' && !!current && (current.screen === 'welcome' || current.screen === 'thanks');
   if (data.screen !== 'items') INTRO.stop();
