@@ -9,6 +9,7 @@ const { BrowserWindow, globalShortcut, ipcMain, Notification } = require('electr
 const { buildQr, validateTemplate, formatAmount } = require('./qr-builder');
 const { createSessions } = require('./session');
 const { createDisplayServer } = require('./display-server');
+const { HOST_RE: RISU_HOST_RE } = require('./risu-proxy');
 const { createCartGate } = require('./cart-gate');
 const { createMatcher } = require('./matcher');
 const { runAutoType } = require('./autotype');
@@ -16,7 +17,7 @@ const { createPhone, ADDR_RE, PKG_RE } = require('./phone');
 let receiptQr = null; // QR ท้ายใบเสร็จ (ใช้ร่วมกับโมดูลเซียมซี) — โหลดไม่ได้ = ปุ่มพิมพ์ท้ายใบเสร็จใช้ไม่ได้ แต่ QR ล็อกยอดปกติ
 try { receiptQr = require('../fortune/receipt-qr').shared; } catch (e) { console.warn('[qrlock] receipt-qr load failed:', e && e.message); }
 
-const DEFAULTS = { enabled: false, machineName: 'เครื่อง 1', bank: '', qrTemplate: '', shopName: '', scanIntro: 'full', expirySec: 180, warnAmountOver: 10000, hotkey: 'F9', transferCodes: ['02'], displayPort: 8080, autoType: { enabled: false, windowTitleContains: '', keys: [] },
+const DEFAULTS = { enabled: false, machineName: 'เครื่อง 1', bank: '', qrTemplate: '', shopName: '', scanIntro: 'full', expirySec: 180, warnAmountOver: 10000, hotkey: 'F9', transferCodes: ['02'], displayPort: 8080, risuAds: { enabled: false, host: '' }, autoType: { enabled: false, windowTitleContains: '', keys: [] },
   phone: { enabled: false, adbPath: '', address: '', payPackage: '', payHotkey: 'Ctrl+F10', displayHotkey: 'Ctrl+F11', autoDisplayOnQr: false, paidBackToDisplay: false, paidSoundOnPhone: false } };
 const phoneCfg = () => ({ ...DEFAULTS.phone, ...(cfg.phone || {}) });
 let phone = null, phoneKeys = [];
@@ -59,7 +60,7 @@ function acquireServer(who) {
     serverUsers.add(who);
     if (server && serverPort !== cfg.displayPort) { try { await server.stop(); } catch (e) { /* ignore */ } server = null; } // เปลี่ยนพอร์ต
     if (!server) {
-      const s = createDisplayServer({ port: cfg.displayPort, getLastMessage: () => lastMsg, getExtraMessages: () => (lastOverlay ? [lastOverlay] : []), assetsDir: __dirname, adsDir: path.join(ctx.app.getPath('userData'), 'ads') });
+      const s = createDisplayServer({ port: cfg.displayPort, getLastMessage: () => lastMsg, getExtraMessages: () => (lastOverlay ? [lastOverlay] : []), assetsDir: __dirname, adsDir: path.join(ctx.app.getPath('userData'), 'ads'), getRisuAds: () => ({ enabled: !!(cfg.risuAds && cfg.risuAds.enabled), host: cfg.risuAds && cfg.risuAds.host, port: 8090, counter: cfg.machineName }) });
       try { await s.start(); server = s; serverPort = cfg.displayPort; } catch (e) { console.warn('[qrlock] display server failed:', e && e.message); server = null; }
     }
     return server ? serverPort : null;
@@ -251,6 +252,10 @@ async function applyConfig(input) {
   at.enabled = !!at.enabled; at.windowTitleContains = String(at.windowTitleContains || '').trim();
   at.keys = (Array.isArray(at.keys) ? at.keys : []).map((k) => String(k).trim()).filter(Boolean);
   n.autoType = at;
+  const ra = { ...DEFAULTS.risuAds, ...(cfg.risuAds || {}), ...(input.risuAds || {}) }; // ริสุแอดส์ (จอลูกค้า) ไม่เกี่ยวกับการรับเงิน
+  ra.enabled = !!ra.enabled; ra.host = String(ra.host || '').trim();
+  if (ra.enabled && !RISU_HOST_RE.test(ra.host)) return { ok: false, error: 'ที่อยู่คอมริสุแอดส์ไม่ถูกต้อง (ใส่ IP เช่น 192.168.1.50)' };
+  n.risuAds = ra;
   if (at.enabled) {
     if (!at.windowTitleContains) return { ok: false, error: 'ต้องใส่ชื่อหน้าต่าง Sea & Hill' };
     try { require('./autotype').buildSteps(at.keys, '1.00'); } catch (e) { return { ok: false, error: 'ลำดับปุ่ม: ' + e.message }; }
@@ -371,6 +376,12 @@ function shutdown() { try { stop(); } catch (e) { /* ignore */ } }
 function trayItems() {
   return [{ label: '📒 รายการ QR วันนี้', click: () => openLog() },
   { label: '⚙️ ตั้งค่า QR ล็อกยอด', click: () => openSettings() },
+  { label: '📺 จอลูกค้า: ตั้งค่าริสุแอดส์', click: () => openSettings() },
+  { label: '📺 จอลูกค้า: เปิดหน้าแก้โฆษณา', click: () => {
+    const r = cfg.risuAds || {};
+    if (!r.enabled || !RISU_HOST_RE.test(String(r.host || ''))) { require('electron').dialog.showErrorBox('ริสุแอดส์', 'ยังไม่ได้เปิดใช้ริสุแอดส์ ไปที่ "จอลูกค้า: ตั้งค่าริสุแอดส์" ก่อน'); return; }
+    require('electron').shell.openExternal('http://' + r.host + ':8090/admin');
+  } },
   { label: '📲 ควบคุมมือถือ (สลับแอปรับเงิน)', click: () => openPhone() },
   { label: '📱 เชื่อมจอลูกค้า (สแกนด้วยมือถือ)', click: () => {
     if (!active) { require('electron').dialog.showErrorBox('QR ล็อกยอด', 'ต้องเปิด "QR ล็อกยอด" ก่อน'); return; }

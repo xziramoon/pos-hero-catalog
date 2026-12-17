@@ -4,6 +4,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { createRisuProxy } = require('./risu-proxy');
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
 function frame(text) {
@@ -64,12 +65,14 @@ function serveRange(file, type, cache, req, res) {
 }
 
 // getExtraMessages: ข้อความเสริมที่จอใหม่ต้องได้ตอนต่อ (เช่น กล่องสมาชิก LINE) — ส่งต่อจาก getLastMessage
-function createDisplayServer({ port = 8080, heartbeatMs = 10000, getLastMessage = () => ({ type: 'idle' }), getExtraMessages = () => [], assetsDir = __dirname, adsDir = null } = {}) {
+function createDisplayServer({ port = 8080, heartbeatMs = 10000, getLastMessage = () => ({ type: 'idle' }), getExtraMessages = () => [], assetsDir = __dirname, adsDir = null, getRisuAds = () => ({ enabled: false }), risuTimeoutMs = 3000 } = {}) {
+  const risu = createRisuProxy({ getConfig: getRisuAds, timeoutMs: risuTimeoutMs });
   const clients = new Set();
   let hb = null;
   const files = { '/display': ['display.html', 'text/html; charset=utf-8'], '/qrcode.js': ['vendor/qrcode.js', 'application/javascript'], '/assets/risu-sheet.jpg': ['assets/risu-sheet.jpg', 'image/jpeg'] };
   const server = http.createServer((req, res) => {
     const url = (req.url || '').split('?')[0];
+    if (risu.handleHttp(req, res)) return; // /risu/* -> ริสุแอดส์ (ปิดฟีเจอร์ = 404)
     if (url === '/time') { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify({ now: Date.now() })); } // นาฬิกากลางให้จอทุกเครื่องซิงก์โฆษณา
     if (url === '/ads.json') { res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify(readAdsManifest(adsDir))); }
     if (url.startsWith('/ads/')) { let n = null; try { n = decodeURIComponent(url.slice(5)); } catch (e) { /* ชื่อเสีย */ } return serveAd(adsDir, n, req, res); }
@@ -85,7 +88,8 @@ function createDisplayServer({ port = 8080, heartbeatMs = 10000, getLastMessage 
       res.writeHead(200, { 'Content-Type': f[1], 'Cache-Control': 'no-store' }); res.end(buf);
     });
   });
-  server.on('upgrade', (req, socket) => {
+  server.on('upgrade', (req, socket, head) => {
+    if (risu.handleUpgrade(req, socket, head)) return;
     const key = req.headers['sec-websocket-key'];
     if (!key || (req.url || '').split('?')[0] !== '/ws') return socket.destroy();
     const accept = crypto.createHash('sha1').update(key + GUID).digest('base64');
