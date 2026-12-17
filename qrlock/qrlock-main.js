@@ -254,7 +254,7 @@ async function applyConfig(input) {
   n.autoType = at;
   const ra = { ...DEFAULTS.risuAds, ...(cfg.risuAds || {}), ...(input.risuAds || {}) }; // ริสุแอดส์ (จอลูกค้า) ไม่เกี่ยวกับการรับเงิน
   ra.enabled = !!ra.enabled; ra.host = String(ra.host || '').trim();
-  if (ra.enabled && !RISU_HOST_RE.test(ra.host)) return { ok: false, error: 'ที่อยู่คอมริสุแอดส์ไม่ถูกต้อง (ใส่ IP เช่น 192.168.1.50)' };
+  if (ra.enabled && !RISU_HOST_RE.test(ra.host)) return { ok: false, error: 'ที่อยู่คอมริสุแอดส์ไม่ถูกต้อง (ใส่ IP ของคอมหลังร้าน)' };
   n.risuAds = ra;
   if (at.enabled) {
     if (!at.windowTitleContains) return { ok: false, error: 'ต้องใส่ชื่อหน้าต่าง Sea & Hill' };
