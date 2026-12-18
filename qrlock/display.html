@@ -542,12 +542,14 @@ function header(d, dark = false) {
    หน้าต้อนรับ
    ========================================================= */
 function idleAd(d, risu) {
+  /* ริสุแอดส์กำลังเล่นวิดีโอ: ใช้รูปริสุซังนิ่งแทนคลิป (แท็บเล็ตถอดรหัสวิดีโอสองตัวพร้อมกันไม่ไหว เฟรมตก ~26% → ~1%) */
+  const mascotSm = (RV && !risu) ? risuVid('welcome', 'wave') : risuImg('wave', 'ริสุซัง', 'wave');
   return `<section class="screen s-hero has-ad${risu ? ' portrait' : ''}">
     ${d.terminal ? `<div class="term float">${esc(d.terminal)}</div>` : ''}
-    <div class="idle-hero"><div class="stage">${medal(170, RV ? risuVid('welcome', 'wave') : risuImg('wave', 'ริสุซัง', 'wave'))}</div>
+    <div class="idle-hero"><div class="stage">${medal(170, mascotSm)}</div>
       <div class="hero-txt"><div class="h">ยินดีต้อนรับค่ะ</div><div class="s1">${esc((d.shopName || []).join(' '))}</div><div class="s2">黄六盛</div></div></div>
     <div class="adslot full" data-screen="idle"></div>
-    <div class="idle-badge">${medal(64, RV ? risuVid('welcome', 'wave') : risuImg('wave', 'ริสุซัง', 'wave'), {coinClass: '', small: true})}
+    <div class="idle-badge">${medal(64, mascotSm, {coinClass: '', small: true})}
       <div><div class="h">ยินดีต้อนรับค่ะ</div><div class="s">${esc((d.shopName || []).join(' '))}</div></div></div></section>`;
 }
 /* หน้าต้อนรับเมื่อมีโฆษณา: ริสุซังโบกมือ IDLE_MASCOT_MS แล้ววนโฆษณาครบหนึ่งรอบ สลับกันไป; กลับมาหน้าต้อนรับเมื่อไรเริ่มที่ริสุซังก่อน */
