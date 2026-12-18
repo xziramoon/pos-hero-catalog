@@ -473,15 +473,19 @@ var RISUADS=(function(){
 var ok=false,frame=null,fi=null,timer=null,onChange=function(){};
 function media(f){try{var d=f.contentWindow.document;var l=d.querySelectorAll('video,audio');for(var i=0;i<l.length;i++){l[i].muted=true;l[i].pause()}}catch(e){}}
 function post(t,f){try{(f||frame).contentWindow.postMessage({type:t},'*')}catch(e){}}
-function ensure(){if(frame)return frame;frame=document.createElement('iframe');frame.id='risu';frame.setAttribute('allow','autoplay');frame.setAttribute('aria-hidden','true');
+function ensure(){if(frame)return frame;frame=document.createElement('iframe');try{frame.addEventListener('load',function(){lastSafe=-1;placeFull()})}catch(e){}frame.id='risu';frame.setAttribute('allow','autoplay');frame.setAttribute('aria-hidden','true');
  frame.style.cssText='position:fixed;left:0;top:0;width:100%;height:100%;border:0;z-index:1;background:#000;display:none';document.body.appendChild(frame);return frame}
 /* หน้าต้อนรับ: วาง iframe ทับกรอบโฆษณาของดีไซน์เดิม (.adslot.full ในหน้า has-ad) ไม่ใช่เต็มจอ — หาไม่เจอ/เล็กเกิน = เต็มจอเหมือนเดิม */
+var lastSafe=0;
 function fullCls(on){try{document.body.classList.toggle('risu-full',!!on)}catch(e){}}
 function placeFull(){if(!frame)return;try{var s=document.querySelector('#app .s-hero.has-ad .adslot.full'),st=frame.style;
  if(!s||s.offsetWidth<20||s.offsetHeight<20){st.left='0';st.top='0';st.width='100%';st.height='100%';st.borderRadius='0';st.zIndex='3';fullCls(false);return}
  var r=s.getBoundingClientRect(),cs=getComputedStyle(s);
  /* กรอบเต็มจอ (จอแนวตั้ง): iframe อยู่ใต้ #app แล้วทำ #app โปร่งใส เพื่อให้ป้ายริสุซังมุมซ้ายล่างยังอยู่เหนือโฆษณา · กรอบทอง (จอแนวนอน): iframe อยู่เหนือ วางในกรอบ */
- var full=cs.position==='absolute';st.zIndex=full?'1':'3';fullCls(full);st.left=(r.left+s.clientLeft)+'px';st.top=(r.top+s.clientTop)+'px';st.width=s.clientWidth+'px';st.height=s.clientHeight+'px';st.borderRadius=cs.borderRadius}catch(e){}}
+ var full=cs.position==='absolute';st.zIndex=full?'1':'3';fullCls(full);
+ /* กรอบเต็มจอมีป้ายซ้อนด้านล่าง: บอกตัวเล่นว่าเว้นล่างกี่พิกเซล สไลด์ตัวหนังสือจะไม่ถูกป้ายบัง (วิดีโอ/รูปยังเต็มจอ) */
+ var sb=0;if(full){var bd=document.querySelector('#app .idle-badge');if(bd){sb=Math.max(0,Math.round(r.top+s.clientTop+s.clientHeight-bd.getBoundingClientRect().top+12))}}
+ if(full||lastSafe!==0){try{frame.contentWindow.postMessage({type:'safe',bottom:sb},'*')}catch(e){}lastSafe=sb}st.left=(r.left+s.clientLeft)+'px';st.top=(r.top+s.clientTop)+'px';st.width=s.clientWidth+'px';st.height=s.clientHeight+'px';st.borderRadius=cs.borderRadius}catch(e){}}
 function show(){var f=ensure();if(!f.getAttribute('src'))f.src='/risu/player?zone=idle&ticker=0';placeFull();f.style.display='block';post('resume')}
 function hideFull(){fullCls(false);if(!frame)return;media(frame);post('pause');frame.style.display='none'}
 /* หน้ารายการสินค้า: รูปเท่านั้น (zone=items ไม่มีวิดีโอ/เสียง) วางทับ .adslot ที่หน้าวาดไว้ ถ้าไม่มีช่อง/ช่องถูกซ่อนเพราะจอเตี้ย = ซ่อน */
