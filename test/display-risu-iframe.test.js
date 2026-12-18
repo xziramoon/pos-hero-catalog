@@ -8,7 +8,7 @@ const vm = require('vm');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'qrlock', 'display.html'), 'utf8');
 const main = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).pop();
-const a = main.indexOf('var RISU=(function(){'), b = main.indexOf('var NEW=(function(){');
+const a = main.indexOf('var RISUADS=(function(){'), b = main.indexOf('var NEW=(function(){');
 assert.ok(a >= 0 && b > a, 'RISU module not found');
 
 function rig(healthResponses, slotBox) {
@@ -25,7 +25,7 @@ function rig(healthResponses, slotBox) {
     fetch: () => { const r = healthResponses[Math.min(n++, healthResponses.length - 1)]; return r === 'down' ? Promise.reject(new Error('x')) : Promise.resolve({ ok: r !== 'bad', json: () => Promise.resolve(r === 'ok' ? { ok: true } : { ok: false }) }); },
     setInterval: () => 1, clearInterval() {}, console
   });
-  vm.runInContext(main.slice(a, b) + '\nthis.RISU = RISU;', ctx);
+  vm.runInContext(main.slice(a, b) + '\nthis.RISU = RISUADS;', ctx);
   return { RISU: ctx.RISU, get frame() { return frame; }, frames, posted, medias, els, changes };
 }
 const tick = () => new Promise((r) => setImmediate(r));
@@ -72,11 +72,11 @@ const tick = () => new Promise((r) => setImmediate(r));
   t.RISU.place({ screen: 'items' }); t.RISU.sync({ screen: 'welcome' }); assert.strictEqual(t.frames[0].style.display, 'none', 'หน้าต้อนรับใช้ iframe เต็มจอ ไม่ใช่ของหน้ารายการ');
 
   // โครงสร้างหน้า: ทางไปหน้าจ่ายเงิน/QR (render เดิม) ซ่อน iframe ก่อน, draw() ซิงก์, welcome() ไม่วาดโฆษณาเดิมซ้อน
-  assert.ok(/function render\(m\)\{try\{if\(m\.type!=='idle'\)RISU\.hide\(\)\}catch\(e\)\{\}/.test(main), 'render เดิมต้องซ่อน iframe ทุกประเภทยกเว้น idle');
-  assert.ok(/function draw\(data\)\{ current = data; try \{ RISU\.sync\(data\)/.test(main), 'draw ต้อง sync iframe');
-  assert.ok(/function welcome\(d\) \{\s*if \(RISU\.active\(\)\)/.test(main), 'welcome ต้องข้ามโฆษณาเดิมเมื่อริสุแอดส์ active');
-  assert.ok(/RISU\.place\(data\)/.test(main), 'draw ต้องวาง iframe ทับช่องหลังวาดหน้า');
-  assert.ok(/RISU\.active\(\) \? 'risu-items'/.test(main), 'ช่องหน้ารายการต้องไม่ให้ ADS เดิมวาดซ้อน');
-  assert.ok(/RISU\.start\(/.test(main), 'ต้องเริ่มเช็ก health');
+  assert.ok(/function render\(m\)\{try\{if\(m\.type!=='idle'\)RISUADS\.hide\(\)\}catch\(e\)\{\}/.test(main), 'render เดิมต้องซ่อน iframe ทุกประเภทยกเว้น idle');
+  assert.ok(/function draw\(data\)\{ current = data; try \{ RISUADS\.sync\(data\)/.test(main), 'draw ต้อง sync iframe');
+  assert.ok(/function welcome\(d\) \{\s*if \(RISUADS\.active\(\)\)/.test(main), 'welcome ต้องข้ามโฆษณาเดิมเมื่อริสุแอดส์ active');
+  assert.ok(/RISUADS\.place\(data\)/.test(main), 'draw ต้องวาง iframe ทับช่องหลังวาดหน้า');
+  assert.ok(/RISUADS\.active\(\) \? 'risu-items'/.test(main), 'ช่องหน้ารายการต้องไม่ให้ ADS เดิมวาดซ้อน');
+  assert.ok(/RISUADS\.start\(/.test(main), 'ต้องเริ่มเช็ก health');
   console.log('display-risu-iframe.test.js passed');
 })().catch((e) => { console.error(e); process.exit(1); });
