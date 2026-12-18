@@ -37,7 +37,7 @@ const tick = () => new Promise((r) => setImmediate(r));
   t.RISU.start(() => { changed++; }); await tick(); await tick();
   assert.strictEqual(t.RISU.active(), true); assert.ok(changed >= 1);
   t.RISU.sync({ screen: 'welcome' });
-  assert.strictEqual(t.frame.style.display, 'block'); assert.strictEqual(t.frame.src, '/risu/player?zone=idle'); assert.ok(t.posted.includes('resume'));
+  assert.strictEqual(t.frame.style.display, 'block'); assert.strictEqual(t.frame.src, '/risu/player?zone=idle&ticker=0'); assert.ok(t.posted.includes('resume'));
 
   // ออกจากหน้าต้อนรับ (ตะกร้า/จ่ายเงิน/ขอบคุณ) -> หยุดเสียงโดยตรง + pause + ซ่อน
   for (const s of ['items', 'pay', 'thanks']) {
