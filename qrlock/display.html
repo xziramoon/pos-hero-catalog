@@ -466,11 +466,15 @@ function media(f){try{var d=f.contentWindow.document;var l=d.querySelectorAll('v
 function post(t,f){try{(f||frame).contentWindow.postMessage({type:t},'*')}catch(e){}}
 function ensure(){if(frame)return frame;frame=document.createElement('iframe');frame.id='risu';frame.setAttribute('allow','autoplay');frame.setAttribute('aria-hidden','true');
  frame.style.cssText='position:fixed;left:0;top:0;width:100%;height:100%;border:0;z-index:1;background:#000;display:none';document.body.appendChild(frame);return frame}
-function show(){var f=ensure();if(!f.getAttribute('src'))f.src='/risu/player?zone=idle';f.style.display='block';post('resume')}
+/* หน้าต้อนรับ: วาง iframe ทับกรอบโฆษณาของดีไซน์เดิม (.adslot.full ในหน้า has-ad) ไม่ใช่เต็มจอ — หาไม่เจอ/เล็กเกิน = เต็มจอเหมือนเดิม */
+function placeFull(){if(!frame)return;try{var s=document.querySelector('#app .s-hero.has-ad .adslot.full'),st=frame.style;
+ if(!s||s.offsetWidth<20||s.offsetHeight<20){st.left='0';st.top='0';st.width='100%';st.height='100%';st.borderRadius='0';return}
+ var r=s.getBoundingClientRect(),cs=getComputedStyle(s);st.left=(r.left+s.clientLeft)+'px';st.top=(r.top+s.clientTop)+'px';st.width=s.clientWidth+'px';st.height=s.clientHeight+'px';st.borderRadius=cs.borderRadius}catch(e){}}
+function show(){var f=ensure();if(!f.getAttribute('src'))f.src='/risu/player?zone=idle';placeFull();f.style.display='block';post('resume')}
 function hideFull(){if(!frame)return;media(frame);post('pause');frame.style.display='none'}
 /* หน้ารายการสินค้า: รูปเท่านั้น (zone=items ไม่มีวิดีโอ/เสียง) วางทับ .adslot ที่หน้าวาดไว้ ถ้าไม่มีช่อง/ช่องถูกซ่อนเพราะจอเตี้ย = ซ่อน */
 function hideItems(){if(!fi)return;media(fi);post('pause',fi);fi.style.display='none'}
-function place(d){if(!d||d.screen!=='items'||!ok){hideItems();return}
+function place(d){if(d&&d.screen==='welcome'){hideItems();if(ok)placeFull();return}if(!d||d.screen!=='items'||!ok){hideItems();return}
  var s=document.querySelector('#app .s-items .adslot');if(!s||s.offsetWidth<20||s.offsetHeight<20){hideItems();return}
  if(!fi){fi=document.createElement('iframe');fi.id='risuItems';fi.setAttribute('aria-hidden','true');fi.style.cssText='position:fixed;border:0;z-index:1;background:transparent;display:none';document.body.appendChild(fi)}
  var r=s.getBoundingClientRect(),cs=getComputedStyle(s);fi.style.left=(r.left+s.clientLeft)+'px';fi.style.top=(r.top+s.clientTop)+'px';fi.style.width=s.clientWidth+'px';fi.style.height=s.clientHeight+'px';fi.style.borderRadius=cs.borderRadius;
@@ -533,8 +537,8 @@ function header(d, dark = false) {
 /* =========================================================
    หน้าต้อนรับ
    ========================================================= */
-function idleAd(d) {
-  return `<section class="screen s-hero has-ad">
+function idleAd(d, risu) {
+  return `<section class="screen s-hero has-ad${risu ? ' portrait' : ''}">
     ${d.terminal ? `<div class="term float">${esc(d.terminal)}</div>` : ''}
     <div class="idle-hero"><div class="stage">${medal(170, RV ? risuVid('welcome', 'wave') : risuImg('wave', 'ริสุซัง', 'wave'))}</div>
       <div class="hero-txt"><div class="h">ยินดีต้อนรับค่ะ</div><div class="s1">${esc((d.shopName || []).join(' '))}</div><div class="s2">黄六盛</div></div></div>
@@ -556,7 +560,7 @@ function planIdle(data) {
   idleTimer = setTimeout(() => { idlePhase = idlePhase === 'ads' ? 'mascot' : 'ads'; if (current && current.screen === 'welcome') draw(current); }, ms);
 }
 function welcome(d) {
-  if (RISUADS.active()) return '<section class="screen s-hero"></section>'; // ริสุแอดส์ (iframe) วาดทับเต็มจอ
+  if (RISUADS.active()) return idleAd(d, true); // ริสุแอดส์: ใช้ดีไซน์หน้าต้อนรับเดิม (ริสุซัง+ข้อความ+กรอบทอง) แล้ววาง iframe ในกรอบโฆษณา
   if (ADS.has('idle')) { const ph = ADS.phase(); if (ph) idlePhase = ph.ads ? 'ads' : 'mascot'; }
   if (ADS.has('idle') && idlePhase === 'ads') return idleAd(d);
   const poses = [['wave','ริสุซังโบกมือทักทาย'],['mega','ริสุซังถือโทรโข่ง'],['drink','ริสุซังถือเครื่องดื่ม'],['basket','ริสุซังถือตะกร้าสินค้า']];
@@ -871,5 +875,6 @@ function wake(){try{navigator.wakeLock.request('screen').then(function(l){wl=l;l
  if(!awOn)nvStart();if(nv.paused&&awOn){try{nv.play()}catch(e){}}}
 document.addEventListener('click',wake);document.addEventListener('touchstart',wake);document.addEventListener('visibilitychange',function(){if(!document.hidden)wake()});
 setTimeout(function(){if(!awOn)aw.style.display='block'},1500);
+window.addEventListener('resize',function(){try{if(current&&(current.screen==='welcome'||current.screen==='items'))RISUADS.place(current)}catch(e){}});
 render({type:'idle'});connect();wake();ADS.start(function(){NEW.refresh()});RISUADS.start(function(){NEW.refresh()});
 </script></body></html>
