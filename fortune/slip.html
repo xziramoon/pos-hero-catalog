@@ -41,6 +41,42 @@
   .kr.nopoem .hd { margin-bottom: 8px; }
 
 
+  /* ---------- ธีมคริสต์มาส (ขาวดำ 1-bit ล้วน: ดำ/ขาวเท่านั้น ไม่มีความโปร่งใสหรือไล่สี เส้น ≥ 2px ตัวอักษร ≥ 14px) ---------- */
+  .xm { box-sizing: border-box; width: 576px; background: #fff; color: #000; font-family: 'Sarabun', 'Leelawadee UI', 'Leelawadee', 'Tahoma', sans-serif; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 4px 0; text-align: left; }
+  .xm svg { display: block; }
+  .xm .snow { flex: none; }
+  .xm .frame { position: relative; width: 548px; box-sizing: border-box; border: 3px solid #000; padding: 4px; }
+  .xm .inner { border: 2px solid #000; padding: 10px 18px 8px; display: flex; flex-direction: column; gap: 7px; }
+  .xm .hd { display: flex; align-items: center; gap: 10px; }
+  .xm-risu { width: 136px; height: 140px; display: flex; align-items: flex-end; justify-content: center; flex: none; }
+  .xm-risu img { image-rendering: pixelated; }
+  .xm .ttl { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+  .xm .sg { font-family: 'Cinzel', serif; font-weight: 700; font-size: 15px; letter-spacing: 3px; line-height: 1; }
+  .xm .t1 { font-family: 'Chonburi', 'Sarabun', serif; font-weight: 400; font-size: 28px; line-height: 1.25; }
+  .xm .tag { display: inline-flex; align-items: center; gap: 8px; border: 3px solid #000; border-radius: 8px 24px 24px 8px; padding: 3px 18px 3px 10px; font-size: 20px; font-weight: 800; line-height: 1.3; white-space: nowrap; }
+  .xm .tag i { width: 11px; height: 11px; border: 2.5px solid #000; border-radius: 50%; box-sizing: border-box; flex: none; }
+  .xm .cn { font-family: 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif; }
+  .xm .poemwrap { display: flex; flex-direction: column; gap: 5px; }
+  .xm .sep { display: flex; align-items: center; gap: 8px; }
+  .xm .sep i { flex: 1; border-top: 6px double #000; }
+  .xm .sep svg { flex: none; }
+  .xm .rule { border-top: 6px double #000; }
+  .xm .poem { display: grid; grid-template-columns: 176px minmax(0, 1fr); column-gap: 14px; padding: 0 6px; }
+  .xm .poem .zh { font-family: 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif; font-size: 22px; font-weight: 700; line-height: 28px; letter-spacing: 1px; }
+  .xm .poem .th { font-size: 20px; font-weight: 700; line-height: 28px; }
+  .xm .poem.one { grid-template-columns: minmax(0, 1fr); text-align: center; }
+  .xm .poem.one .zh { font-size: 26px; }
+  .xm .poem.one .th { font-size: 21px; }
+  .xm .m { font-size: 20px; font-weight: 700; line-height: 1.4; }
+  .xm .m b { border: 2.5px solid #000; border-radius: 6px; padding: 0 6px; margin-right: 6px; font-weight: 800; }
+  .xm .money { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 700; line-height: 1.4; }
+  .xm .money b { font-weight: 800; }
+  .xm .money svg { flex: none; }
+  .xm .ftw { display: flex; flex-direction: column; align-items: center; }
+  .xm .f1 { font-family: 'Cinzel', serif; font-weight: 900; font-size: 26px; line-height: 1.2; margin-top: 2px; }
+  .xm .f2 { font-size: 20px; font-weight: 800; line-height: 1.25; }
+  .xm .holly { position: absolute; background: #fff; padding: 2px; }
+
   /* ---------- ไพ่ทำนายประจำบิล (ขาวดำ 1-bit: เส้น ≥ 2px ตัวอักษร ≥ 14px) ---------- */
   .tr { padding: 12px 24px 14px; text-align: left; font-family: 'Sarabun', 'Leelawadee UI', 'Leelawadee', 'Tahoma', sans-serif; }
   .tr .cut { display: flex; align-items: center; gap: 10px; font-size: 15px; letter-spacing: 2px; margin-bottom: 12px; }
@@ -138,6 +174,61 @@
   }
 
 
+  // ---------- ลวดลายคริสต์มาส (SVG ขาวดำล้วน) ----------
+  var XM_HOLLY = '<svg width="34" height="26" viewBox="0 0 34 26" aria-hidden="true"><path d="M17 15 C12 6 6 8 2 4 C4 9 1 12 4 15 C7 14 9 18 17 15 Z" fill="#fff" stroke="#000" stroke-width="2.5" stroke-linejoin="round"/><path d="M17 15 C22 6 28 8 32 4 C30 9 33 12 30 15 C27 14 25 18 17 15 Z" fill="#fff" stroke="#000" stroke-width="2.5" stroke-linejoin="round"/><path d="M17 15 L7 9 M17 15 L27 9" fill="none" stroke="#000" stroke-width="2"/><circle cx="13" cy="19" r="3.5" fill="#000"/><circle cx="21" cy="19" r="3.5" fill="#000"/><circle cx="17" cy="23" r="3" fill="#000"/></svg>';
+  var XM_DIV = '<svg width="72" height="18" viewBox="0 0 72 18" aria-hidden="true"><path d="M14 2 l2.2 4.6 l5 .6 l-3.7 3.4 l1 5 l-4.5 -2.5 l-4.5 2.5 l1 -5 l-3.7 -3.4 l5 -.6 Z" fill="#000"/><path d="M58 2 l2.2 4.6 l5 .6 l-3.7 3.4 l1 5 l-4.5 -2.5 l-4.5 2.5 l1 -5 l-3.7 -3.4 l5 -.6 Z" fill="#000"/><path d="M36 2 L36 16 M29.9 5.5 L42.1 12.5 M29.9 12.5 L42.1 5.5" fill="none" stroke="#000" stroke-width="2.5" stroke-linecap="round"/></svg>';
+  var XM_COIN = '<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="9" fill="#fff" stroke="#000" stroke-width="2.5"/><path d="M11 5 l1.6 3.4 l3.7 .4 l-2.8 2.5 l.8 3.7 l-3.3 -1.9 l-3.3 1.9 l.8 -3.7 l-2.8 -2.5 l3.7 -.4 Z" fill="#000"/></svg>';
+  // แถวเกล็ดหิมะ (เส้นตัด) 576x16 — 17 เกล็ด + จุดคั่น 16 จุด
+  var XM_SNOW = (function () {
+    var d = '', c = '', i, x;
+    for (i = 0; i < 17; i++) { x = 14 + 34 * i; d += 'M' + x + ' 2.5 L' + x + ' 15.5 M' + (x + 5.6) + ' 5.7 L' + (x - 5.6) + ' 12.3 M' + (x + 5.6) + ' 12.2 L' + (x - 5.6) + ' 5.8 '; }
+    for (i = 0; i < 16; i++) c += '<circle cx="' + (31 + 34 * i) + '" cy="9" r="2" fill="#000"/>';
+    return '<svg class="snow" width="576" height="16" viewBox="0 1 576 16" aria-hidden="true"><path d="' + d.trim() + '" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round"/>' + c + '</svg>';
+  })();
+  // ไฟประดับท้ายใบ 480x26 — หลอดดำ/ขาวสลับ
+  var XM_LIGHTS = (function () {
+    var d = 'M0 4', b = '', k, x;
+    for (k = 0; k < 12; k++) d += ' Q' + (20 + 40 * k) + '.0 16 ' + (40 + 40 * k) + '.0 4';
+    for (k = 0; k < 12; k++) { x = 20 + 40 * k; b += '<rect x="' + (x - 2.5) + '" y="10" width="5" height="4" fill="#000"/><ellipse cx="' + x + '.0" cy="20" rx="4.5" ry="6.5" fill="' + (k % 2 ? '#fff' : '#000') + '" stroke="#000" stroke-width="2.5"/>'; }
+    return '<svg width="480" height="26" viewBox="-2 0 484 26" aria-hidden="true"><path d="' + d + '" fill="none" stroke="#000" stroke-width="2.5"/>' + b + '</svg>';
+  })();
+
+  // ตัวอักษรจีนในข้อความ (เช่น 黄六盛) ใช้ฟอนต์จีน ที่เหลือใช้ Sarabun
+  function xmCjk(t) { return esc(t).replace(/([㐀-鿿]+)/g, '<span class="cn">$1</span>'); }
+
+  // สภาพ A (จีน+ไทย) / B (ภาษาเดียว กลางหน้า) / C (ปิดกลอน → เส้นคู่เส้นเดียว)
+  // opts.risu = [key, width] จาก logic.pickRisu (สุ่ม/ล็อกท่าตอนเรนเดอร์แต่ละใบโดยฝั่ง main)
+  function renderChristmas(slip, opts) {
+    var risu = opts.risu || ['hero', 115];
+    var poem = '';
+    if (opts.showZh && opts.showTh) {
+      poem = '<div class="poem">' + slip.zh.map(function (z, i) { return '<div class="zh">' + esc(z) + '</div><div class="th">' + esc(slip.th[i]) + '</div>'; }).join('') + '</div>';
+    } else if (opts.showZh) {
+      poem = '<div class="poem one">' + slip.zh.map(function (z) { return '<div class="zh">' + esc(z) + '</div>'; }).join('') + '</div>';
+    } else if (opts.showTh) {
+      poem = '<div class="poem one">' + slip.th.map(function (t) { return '<div class="th">' + esc(t) + '</div>'; }).join('') + '</div>';
+    }
+    var sep = '<div class="sep"><i></i>' + XM_DIV + '<i></i></div>';
+    var html = '<div class="hd"><div class="xm-risu"><img src="img/xmas/risu-' + esc(risu[0]) + '.png" alt="" width="' + risu[1] + '" height="140"></div>' +
+      '<div class="ttl"><div class="sg">★ SEASON\'S GREETINGS ★</div><div class="t1">เซียมซีเจ้าแม่กวนอิม</div>' +
+      '<div class="tag"><i></i><span>ใบที่ ' + slip.n + ' · ' + xmCjk(slip.label) + '</span></div></div></div>';
+    html += poem ? '<div class="poemwrap">' + sep + poem + sep + '</div>' : '<div class="rule"></div>';
+    html += '<div class="m"><b>ความหมาย</b>' + esc(slip.meaning) + '</div>';
+    html += '<div class="money">' + XM_COIN + '<span><b>การเงิน:</b> ' + esc(slip.money) + '</span></div>';
+    var foot = String(opts.footer || '').split('|').map(function (l) { return l.trim(); }).filter(Boolean);
+    html += '<div class="ftw">' + XM_LIGHTS + (foot[0] ? '<div class="f1">' + xmCjk(foot[0]) + '</div>' : '') + (foot[1] ? '<div class="f2">' + xmCjk(foot.slice(1).join(' ')) + '</div>' : '') + '</div>';
+    var corners = [['top:-14px;left:-14px', ''], ['top:-14px;right:-14px', 'transform:scaleX(-1);'], ['bottom:-14px;left:-14px', 'transform:scaleY(-1);'], ['bottom:-14px;right:-14px', 'transform:scale(-1,-1);']]
+      .map(function (c) { return '<div class="holly" style="' + c[1] + c[0] + '">' + XM_HOLLY + '</div>'; }).join('');
+    return '<div class="xm">' + XM_SNOW + '<div class="frame"><div class="inner">' + html + '</div>' + corners + '</div>' + XM_SNOW + '</div>';
+  }
+
+  // รอรูปริสุซังโหลดครบก่อนวัดความสูง/จับภาพ ไม่งั้นหัวใบว่าง (ล้มเหลว = ข้ามรูป ยังพิมพ์ต่อได้)
+  function xmReady() {
+    var imgs = Array.prototype.slice.call(document.querySelectorAll('#slip .xm-risu img'));
+    return Promise.all(imgs.map(function (im) { return im.decode ? im.decode().catch(function () {}) : Promise.resolve(); }));
+  }
+
+
   // ไพ่ทำนายประจำบิล (แบบ A: รูปไพ่ข้างข้อความ) — slip.tarot = ข้อมูลจาก tarot-data.json
   function renderTarot(slip, opts) {
     var t = slip.tarot, art = (window.TAROT_SVGS && window.TAROT_SVGS[t.n]) || { svg: '', label: '' };
@@ -157,9 +248,13 @@
   }
 
   // slip = { n, label, zh:[4], th:[4], meaning, money }
-  // opts = { theme: 'newyear' | 'krathong' | 'tarot', showZh, showTh, footer }  — คืนความสูง (px) ของใบเซียมซี
+  // opts = { theme: 'newyear' | 'krathong' | 'christmas' | 'tarot', showZh, showTh, footer, risu }  — คืนความสูง (px) ของใบเซียมซี (ธีมคริสต์มาสคืน Promise ของความสูง)
   window.renderSlip = function (slip, opts) {
     var el = document.getElementById('slip');
+    if (opts.theme === 'christmas') {
+      el.innerHTML = renderChristmas(slip, opts);
+      return xmReady().then(function () { return Math.ceil(el.getBoundingClientRect().height); });
+    }
     el.innerHTML = opts.theme === 'tarot' && slip.tarot ? renderTarot(slip, opts) : opts.theme === 'krathong' ? renderKrathong(slip, opts) : renderNewYear(slip, opts);
     return Math.ceil(el.getBoundingClientRect().height);
   };

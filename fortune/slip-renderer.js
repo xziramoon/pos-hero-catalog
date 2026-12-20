@@ -4,7 +4,7 @@
 // ตอนแรกแชร์หน้าต่างเดียว แล้วปุ่มทดลองพิมพ์ปิดหน้าต่างทิ้งกลางทางขณะที่แคช 100 ใบกำลังเรนเดอร์ ("Object has been destroyed")
 const path = require('path');
 const { BrowserWindow } = require('electron');
-const { LEVEL_LABEL } = require('./logic');
+const { LEVEL_LABEL, pickRisu } = require('./logic');
 
 const SLIP_DOT_WIDTH = 576; // 80 มม. เท่าใบเสร็จ
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -40,7 +40,7 @@ function closeAll() {
 async function renderOne(w, fortune, opts, buildRaster) {
   const slip = Object.assign({}, fortune, { label: LEVEL_LABEL[fortune.level] || fortune.level });
   const height = await w.webContents.executeJavaScript(
-    `window.renderSlip(${JSON.stringify(slip)}, ${JSON.stringify({ theme: opts.theme, showZh: opts.showZh, showTh: opts.showTh, footer: opts.footer })})`
+    `window.renderSlip(${JSON.stringify(slip)}, ${JSON.stringify({ theme: opts.theme, showZh: opts.showZh, showTh: opts.showTh, footer: opts.footer, risu: opts.theme === 'christmas' ? pickRisu(opts) : undefined })})`
   );
   w.setContentSize(SLIP_DOT_WIDTH, Math.max(100, height));
   await delay(60);
