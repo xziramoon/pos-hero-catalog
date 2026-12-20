@@ -499,8 +499,21 @@ function scheduleRebuildRetry() {
 }
 
 // ใบเซียมซีที่จะพิมพ์: ใช้แคช ถ้ายังไม่พร้อมให้เรนเดอร์ใบนั้นใบเดียวทันที (ราว 0.3 วินาที) แทนที่จะไม่ออกเซียมซี
+// ธีมคริสต์มาส: ท่าริสุซังสุ่มตอนเรนเดอร์ แคชจึงติดท่าเดิมของใบนั้น → พิมพ์เสร็จแล้วเรนเดอร์ใบนั้นใหม่เงียบๆ ให้ได้ท่าใหม่รอบหน้า
+const refreshing = new Set();
+function refreshSlipPose(idx) {
+  const opts = logic.renderOptions(settings);
+  if (opts.theme !== 'christmas' || opts.risuPose || refreshing.has(idx)) return;
+  const key = JSON.stringify(opts), token = renderToken;
+  refreshing.add(idx);
+  slipRenderer.renderSingle(currentDeck()[idx], opts, ctx.buildRaster)
+    .then((bytes) => { if (cache && token === renderToken && key === cacheKey) cache[idx] = bytes; })
+    .catch(() => {})
+    .finally(() => refreshing.delete(idx));
+}
+
 async function getSlipBytes(idx) {
-  if (cache && cache[idx]) return cache[idx];
+  if (cache && cache[idx]) { const bytes = cache[idx]; refreshSlipPose(idx); return bytes; }
   log(`# cache not ready → render slip #${idx + 1} on demand`);
   if (!rendering && settings.mode === 'on') rebuildCache().catch(() => {});
   return withTimeout(slipRenderer.renderSingle(currentDeck()[idx], logic.renderOptions(settings), ctx.buildRaster), 10000, 'render slip');

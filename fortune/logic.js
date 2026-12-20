@@ -24,6 +24,10 @@ const DEFAULT_SETTINGS = Object.freeze({
   krathongEnd: '2026-11-26',
   footerKrathong: '～ สุขสันต์วันลอยกระทง ～|อึ้งลักเส็ง 黄六盛', // | = ขึ้นบรรทัดใหม่
   footerTarot: 'ขอให้โชคดีทุกวัน|อึ้งลักเส็ง 黄六盛', // ท้ายใบแบบไพ่ทำนาย (| = แยกซ้าย|ขวา)
+  christmasStart: '2026-12-22', // ช่วงวันที่ใช้แบบคริสต์มาสเมื่อ theme = auto (รวมวันเริ่ม/วันจบ) ว่าง = ข้ามช่วงนี้
+  christmasEnd: '2026-12-26',
+  footerChristmas: '～ Merry Christmas ～|อึ้งลักเส็ง 黄六盛', // | = ขึ้นบรรทัดใหม่ (บรรทัด 1 = Cinzel, บรรทัด 2 = Sarabun)
+  risuPose: '',            // ท่าริสุซังบนใบคริสต์มาส ว่าง = สุ่มทุกใบ (ใช้ล็อกท่าตอนทดลองพิมพ์)
   couponEnabled: false,    // คูปองส่วนลดตามยอดต่อท้ายเซียมซี (แคชเชียร์กรอกยอดที่หน้าต่าง "ยอดบิล") — ปิดเป็นค่าเริ่มต้น
   couponTiers: [{ min: 500, percent: 5 }, { min: 1000, percent: 10 }], // [{min: ยอดขั้นต่ำ, percent: ส่วนลด%}] ตัวอย่างตั้งต้น แก้ในหน้าตั้งค่า
   couponValidDays: 30,     // อายุคูปอง (วัน) หมดอายุสิ้นวัน
@@ -35,10 +39,11 @@ const DEFAULT_SETTINGS = Object.freeze({
 function normalizeSettings(raw) {
   const s = Object.assign({}, DEFAULT_SETTINGS, raw && typeof raw === 'object' ? raw : {});
   if (!['off', 'record', 'on'].includes(s.mode)) s.mode = 'off';
-  if (!['auto', 'newyear', 'krathong', 'tarot'].includes(s.theme)) s.theme = 'auto';
+  if (!['auto', 'newyear', 'krathong', 'christmas', 'tarot'].includes(s.theme)) s.theme = 'auto';
+  if (!XM_POSES.some((p) => p[0] === s.risuPose)) s.risuPose = '';
   for (const k of ['skipUnlucky', 'showZh', 'showTh', 'cutOthers']) s[k] = !!s[k];
-  for (const k of ['printerName', 'docFilter', 'footer', 'footerKrathong', 'footerTarot']) s[k] = typeof s[k] === 'string' ? s[k].trim() : DEFAULT_SETTINGS[k];
-  for (const k of ['startDate', 'endDate', 'krathongStart', 'krathongEnd']) s[k] = /^\d{4}-\d{2}-\d{2}$/.test(s[k]) ? s[k] : '';
+  for (const k of ['printerName', 'docFilter', 'footer', 'footerKrathong', 'footerChristmas', 'footerTarot']) s[k] = typeof s[k] === 'string' ? s[k].trim() : DEFAULT_SETTINGS[k];
+  for (const k of ['startDate', 'endDate', 'krathongStart', 'krathongEnd', 'christmasStart', 'christmasEnd']) s[k] = /^\d{4}-\d{2}-\d{2}$/.test(s[k]) ? s[k] : '';
   s.couponEnabled = !!s.couponEnabled && !!coupon; // คูปองโหลดไม่ได้ = ปิด (เซียมซี/การตัดกระดาษทำงานต่อ)
   s.couponTiers = coupon ? coupon.normalizeTiers(s.couponTiers) : [];
   s.couponValidDays = Math.min(365, Math.max(1, Math.floor(Number(s.couponValidDays)) || 30));
@@ -60,18 +65,36 @@ function inDateRange(settings, now = new Date()) {
   return true;
 }
 
-// ธีมที่ใช้อยู่ตอนนี้ ('newyear' | 'krathong')
+// ท่าริสุซัง 7 ท่าบนใบคริสต์มาส [key, ความกว้างรูป px] — ไฟล์อยู่ fortune/img/xmas/risu-<key>.png สูง 140 px
+const XM_POSES = Object.freeze([
+  ['hero', 115], ['basket', 127], ['megaphone', 132], ['drink', 104],
+  ['thanks', 110], ['front', 102], ['side', 111]
+].map((p) => Object.freeze(p)));
+// opts.risuPose (อยู่ในลิสต์) = ล็อกท่า ไม่งั้นสุ่ม — ต้องเรียกตอนเรนเดอร์แต่ละใบ ไม่ใช่ตอนสร้างแคช
+function pickRisu(opts, rnd = Math.random) {
+  const fixed = opts && XM_POSES.find((p) => p[0] === opts.risuPose);
+  return fixed || XM_POSES[Math.min(XM_POSES.length - 1, Math.floor(rnd() * XM_POSES.length))];
+}
+
+function inRange(today, a, b) { return !!a && !!b && today >= a && today <= b; }
+
+// ธีมที่ใช้อยู่ตอนนี้ ('newyear' | 'krathong' | 'christmas' | 'tarot')
+// auto: ลอยกระทง (ถ้าอยู่ในช่วง) → คริสต์มาส (ถ้าอยู่ในช่วง) → ปีใหม่ · ช่องวันที่ว่าง = ข้ามช่วงนั้น
 function activeTheme(settings, now = new Date()) {
-  if (settings.theme === 'newyear' || settings.theme === 'krathong' || settings.theme === 'tarot') return settings.theme;
-  if (!settings.krathongStart || !settings.krathongEnd) return 'newyear';
+  if (['newyear', 'krathong', 'christmas', 'tarot'].includes(settings.theme)) return settings.theme;
   const today = localDateStr(now);
-  return today >= settings.krathongStart && today <= settings.krathongEnd ? 'krathong' : 'newyear';
+  if (inRange(today, settings.krathongStart, settings.krathongEnd)) return 'krathong';
+  if (inRange(today, settings.christmasStart, settings.christmasEnd)) return 'christmas';
+  return 'newyear';
 }
 
 // ตัวเลือกการเรนเดอร์ใบเซียมซี — ถ้าค่านี้เปลี่ยน ต้องเรนเดอร์แคชใหม่
 function renderOptions(settings, now = new Date()) {
   const theme = activeTheme(settings, now);
-  return { theme, showZh: !!settings.showZh, showTh: !!settings.showTh, footer: theme === 'krathong' ? settings.footerKrathong : theme === 'tarot' ? settings.footerTarot : settings.footer };
+  const footer = theme === 'krathong' ? settings.footerKrathong : theme === 'christmas' ? settings.footerChristmas : theme === 'tarot' ? settings.footerTarot : settings.footer;
+  const o = { theme, showZh: !!settings.showZh, showTh: !!settings.showTh, footer };
+  if (theme === 'christmas') o.risuPose = settings.risuPose || ''; // ท่าที่ล็อก (ว่าง = สุ่ม) — ไม่ใส่ท่าสุ่มลงที่นี่ ไม่งั้นแคชเปลี่ยนทุกครั้ง
+  return o;
 }
 
 // ไพ่ทำนาย 22 ใบ: รูปแบบเดียวกับใบเซียมซี (n = 1..22, level 上签 เพื่อให้ผ่านตัวกรองใบโชคร้าย) ข้อมูลจริงอยู่ใน slip.tarot
@@ -220,7 +243,7 @@ function buildReportText(lines, meta = {}) {
 }
 
 module.exports = {
-  buildReportText, makeBatcher, activeTheme, renderOptions, deckFor, TAROT_DECK,
+  buildReportText, makeBatcher, activeTheme, renderOptions, deckFor, TAROT_DECK, XM_POSES, pickRisu,
   OWN_DOC_NAME, DEFAULT_SETTINGS, normalizeSettings, localDateStr, inDateRange, matchesReceipt,
   decideAction, allowedIndexes, pickIndex, makeDedup, FEED_AND_CUT, LEVEL_LABEL
 };
