@@ -13,12 +13,13 @@ function frame(text) {
   return Buffer.concat([h, p]);
 }
 
-function createDisplayServer({ port = 8080, heartbeatMs = 10000, getLastMessage = () => ({ type: 'idle' }), assetsDir = __dirname } = {}) {
+function createDisplayServer({ port = 8080, heartbeatMs = 10000, getLastMessage = () => ({ type: 'idle' }), assetsDir = __dirname, scanUrl = '' } = {}) {
   const clients = new Set();
   let hb = null;
   const files = { '/display': ['display.html', 'text/html; charset=utf-8'], '/qrcode.js': ['vendor/qrcode.js', 'application/javascript'], '/assets/risu-sheet.jpg': ['assets/risu-sheet.jpg', 'image/jpeg'] };
   const server = http.createServer((req, res) => {
     const url = (req.url || '').split('?')[0];
+    if (url === '/scan-url') { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify({ url: /^https:\/\//.test(String(scanUrl || '')) ? String(scanUrl) : '' })); }
     const f = files[url] || (url === '/' ? files['/display'] : null);
     if (!f) { res.writeHead(404); return res.end('not found'); }
     fs.readFile(path.join(assetsDir, f[0]), (err, buf) => {

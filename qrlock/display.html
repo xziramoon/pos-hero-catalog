@@ -358,7 +358,7 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return
 function shop(){return '<div class="shop">'+esc(SHOP)+'</div>'}
 function mascot(cls,w){return '<div class="mascot '+cls+'" style="--w:'+w+'"></div>'}
 function bg(p){document.documentElement.classList.toggle('paidbg',!!p);document.body.classList.toggle('paidbg',!!p)}
-function render(m){clearInterval(timer);bg(false);v.className='';if(m.shopName)SHOP=m.shopName;
+function render(m){idleNow=(m.type==='idle'||!m.type);clearInterval(timer);bg(false);v.className='';if(m.shopName)SHOP=m.shopName;
  if(['show_qr','paid','expired','cancelled'].indexOf(m.type)>=0)showOld();
  if(m.type==='show_qr'){var q=qrcode(0,'M');q.addData(m.payload);q.make();
   v.innerHTML=shop()+'<div class="qrcard">'+q.createSvgTag({cellSize:6,margin:2,scalable:true})+'</div><div class="amt">฿ '+esc(m.amount)+'</div><div class="bar" id="bar"><i id="fill"></i></div><div class="sub">สแกนจ่ายด้วยแอปธนาคาร · เหลือเวลา <b id="t"></b> วินาที</div>'+mascot('m-wave','min(34vw,22vh)');
@@ -391,5 +391,13 @@ function wake(){try{navigator.wakeLock.request('screen').then(function(l){wl=l;l
  if(!awOn)nvStart();if(nv.paused&&awOn){try{nv.play()}catch(e){}}}
 document.addEventListener('click',wake);document.addEventListener('touchstart',wake);document.addEventListener('visibilitychange',function(){if(!document.hidden)wake()});
 setTimeout(function(){if(!awOn)aw.style.display='block'},1500);
+/*STAFFSCAN-BEGIN*/
+// เคาะจอ 3 ทีติดกัน (ที่ไหนก็ได้) ตอนไม่มีบิล → ไปหน้าสแกนบัตรพนักงาน (https) แล้วหน้านั้นพากลับเอง
+// ปิดอยู่ถ้าไม่ได้ตั้งค่า scanUrl · ไม่ยุ่งกับการรับเงิน/WebSocket · ตั้งตัวแปรอื่นไม่ทับของเดิม
+var idleNow=true,SCAN_URL='',taps=[];
+try{fetch('/scan-url',{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){SCAN_URL=/^https:\/\//.test((j&&j.url)||'')?j.url:''}).catch(function(){})}catch(e){}
+document.addEventListener('pointerdown',function(){var n=Date.now();taps=taps.filter(function(t){return n-t<1500});taps.push(n);
+ if(taps.length>=3){taps=[];if(SCAN_URL&&idleNow){location.href=SCAN_URL+(SCAN_URL.indexOf('?')<0?'?':'&')+'return='+encodeURIComponent(location.href)}}});
+/*STAFFSCAN-END*/
 render({type:'idle'});connect();wake();
 </script></body></html>
