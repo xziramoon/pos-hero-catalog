@@ -20,7 +20,7 @@ function mkEnv(scanJson) {
     Date: { now: () => now },
   };
   vm.createContext(sb); vm.runInContext(block, sb);
-  return { sb, tap: (dt) => { now += dt; handlers.pointerdown(); }, loc, setIdle: (v) => vm.runInContext('idleNow=' + v, sb) };
+  return { sb, tap: (dt) => { now += dt; handlers.pointerdown(); }, loc, setIdle: (v) => vm.runInContext('idleNow=' + v, sb), setBusyAt: () => vm.runInContext('busyAt=' + now, sb) };
 }
 const flush = () => new Promise((r) => setImmediate(r));
 
@@ -38,6 +38,11 @@ const flush = () => new Promise((r) => setImmediate(r));
   assert.strictEqual(e.loc.href, 'http://192.168.1.10:8090/display');
   e = mkEnv({ url: 'https://x.example/scan/' }); await flush(); e.setIdle(false); e.tap(0); e.tap(100); e.tap(100);
   assert.strictEqual(e.loc.href, 'http://192.168.1.10:8090/display');
+  // เพิ่งมีบิลเมื่อไม่กี่วินาทีก่อน → ยังไม่เปิดหน้าสแกน · ผ่านไป 20 วินาทีแล้วเปิดได้
+  e = mkEnv({ url: 'https://x.example/scan/' }); await flush(); e.setBusyAt(); e.tap(100); e.tap(100); e.tap(100);
+  assert.strictEqual(e.loc.href, 'http://192.168.1.10:8090/display');
+  e.tap(21000); e.tap(100); e.tap(100);
+  assert.ok(e.loc.href.startsWith('https://x.example/scan/?return='));
   for (const j of [{ url: '' }, { url: 'http://192.168.1.5/scan' }, {}]) {
     e = mkEnv(j); await flush(); e.tap(0); e.tap(100); e.tap(100);
     assert.strictEqual(e.loc.href, 'http://192.168.1.10:8090/display');
@@ -52,6 +57,6 @@ const flush = () => new Promise((r) => setImmediate(r));
     await srv.stop();
   }
   // render() ต้องตั้ง idleNow จากชนิดข้อความ
-  assert.ok(html.includes("idleNow=(m.type==='idle'||!m.type)"));
+  assert.ok(html.includes("idleNow=(m.type==='idle'||!m.type);if(!idleNow)busyAt=Date.now();"));
   console.log('qrlock-staff-scan-link: all tests passed');
 })().catch((err) => { console.error(err); process.exit(1); });
