@@ -56,6 +56,9 @@ object Logic {
         return if (host.isNotEmpty() && HOST.matches(host)) u else null
     }
 
+    /** ลิงก์ที่พนักงานพิมพ์เอง (สำรองเมื่อเคาน์เตอร์ยังไม่ส่งลิงก์มา) → ลิงก์ https ที่ใช้ได้ หรือ null */
+    fun cleanScanUrl(text: String): String? = parseScanUrl("{\"url\":\"" + text.trim().replace("\"", "") + "\"}")
+
     /** เคาะ 3 ทีติดกันภายใน 1.5 วินาที (เวลาส่งเข้ามาเอง เทสต์ได้) */
     class TapCounter(private val windowMs: Long = 1500, private val needed: Int = 3) {
         private val times = ArrayDeque<Long>()

@@ -59,6 +59,7 @@ class MainActivity : Activity() {
     @Volatile private var billIdle = true
     @Volatile private var lastBusyAt = 0L
     @Volatile private var scanUrl: String? = null
+    private fun scanLink(): String? = scanUrl ?: prefs(this).getString("scanUrlManual", null)?.let { Logic.cleanScanUrl(it) }
     private val taps = Logic.TapCounter()
     private var scanBox: FrameLayout? = null
     private var scanWeb: WebView? = null
@@ -145,7 +146,7 @@ class MainActivity : Activity() {
     }
 
     private fun tryOpenScan() {
-        val u = scanUrl ?: return
+        val u = scanLink() ?: return
         if (!Logic.scanAllowed(billIdle, lastBusyAt, System.currentTimeMillis())) return
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             pendingScanOpen = true
@@ -159,7 +160,7 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 71 && pendingScanOpen) {
             pendingScanOpen = false
-            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) scanUrl?.let { if (Logic.scanAllowed(billIdle, lastBusyAt, System.currentTimeMillis())) openScan(it) }
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) scanLink()?.let { if (Logic.scanAllowed(billIdle, lastBusyAt, System.currentTimeMillis())) openScan(it) }
             else Toast.makeText(this, "ต้องอนุญาตกล้องก่อน จึงสแกนบัตรได้", Toast.LENGTH_LONG).show()
         }
     }
@@ -311,6 +312,21 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun askScanUrl() {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            hint = "https://…/scan/"; textSize = 18f
+            setText(prefs(this@MainActivity).getString("scanUrlManual", "") ?: "")
+        }
+        AlertDialog.Builder(this).setTitle("ลิงก์หน้าสแกนบัตร (ใช้เมื่อเคาน์เตอร์ยังไม่ส่งลิงก์ให้)").setView(input)
+            .setPositiveButton("บันทึก") { _, _ ->
+                val v = input.text.toString().trim()
+                if (v.isEmpty()) { prefs(this).edit().remove("scanUrlManual").apply(); Toast.makeText(this, "ลบลิงก์แล้ว", Toast.LENGTH_SHORT).show() }
+                else if (Logic.cleanScanUrl(v) == null) Toast.makeText(this, "ลิงก์ต้องขึ้นต้นด้วย https://", Toast.LENGTH_LONG).show()
+                else { prefs(this).edit().putString("scanUrlManual", v).apply(); Toast.makeText(this, "บันทึกแล้ว เคาะจอ 3 ทีเพื่อลอง", Toast.LENGTH_LONG).show() }
+            }.setNegativeButton("ยกเลิก", null).show()
+    }
+
     private fun showMenu() {
         val items = arrayOf(
             "เปลี่ยนเครื่องเคาน์เตอร์ / ตั้งค่า",
@@ -319,6 +335,7 @@ class MainActivity : Activity() {
             "ทดสอบเสียง (พูด \"เงินเข้าแล้วค่ะ\")",
             "ตั้งค่า Android",
             "เลือกแอปหน้าจอหลัก",
+            "ลิงก์หน้าสแกนบัตรพนักงาน: " + (scanLink() ?: "ยังไม่ได้ตั้ง") + " — แตะเพื่อตั้งเอง",
             "เสียงโฆษณาเครื่องนี้: " + (if (isMaster()) "เปิด (เครื่องหลัก)" else "ปิด") + " — แตะเพื่อสลับ",
         )
         AlertDialog.Builder(this).setTitle("เมนูพนักงาน").setItems(items) { _, i ->
@@ -329,7 +346,8 @@ class MainActivity : Activity() {
                 3 -> speaker.say("เงินเข้าแล้วค่ะ")
                 4 -> startActivity(Intent(Settings.ACTION_SETTINGS))
                 5 -> startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
-                6 -> {
+                6 -> askScanUrl()
+                7 -> {
                     val m = !isMaster()
                     prefs(this).edit().putBoolean("master", m).apply()
                     web.settings.userAgentString = uaFor(m)

@@ -59,6 +59,13 @@ class LogicTest {
         assertNull(Logic.parseScanUrl("{}"))
     }
 
+    @Test fun cleanScanUrl_typedByStaff() {
+        assertEquals("https://att.example.workers.dev/scan/", Logic.cleanScanUrl("  https://att.example.workers.dev/scan/ "))
+        assertNull(Logic.cleanScanUrl("http://att.example.workers.dev/scan/"))
+        assertNull(Logic.cleanScanUrl("att.example.workers.dev"))
+        assertNull(Logic.cleanScanUrl(""))
+    }
+
     @Test fun tapCounter_threeQuickTaps() {
         val c = Logic.TapCounter()
         assertFalse(c.tap(0)); assertFalse(c.tap(400)); assertTrue(c.tap(800))
