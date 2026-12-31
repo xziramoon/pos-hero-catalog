@@ -779,7 +779,7 @@ var RVOLD=!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').ma
 function mascotVid(n,cls,w){return RVOLD?'<video class="mascot vid" src="/assets/risu-'+n+'.mp4" data-cls="'+cls+'" style="--w:'+w+'" autoplay muted loop playsinline preload="auto" aria-hidden="true"></video>':mascot(cls,w)}
 function wireOldVid(){var mv=v.querySelector('video.mascot');if(!mv)return;mv.muted=true;mv.addEventListener('error',function(){mv.outerHTML=mascot(mv.getAttribute('data-cls'),mv.style.getPropertyValue('--w'))});try{var p=mv.play();if(p&&p.catch)p.catch(function(){})}catch(e){}}
 function bg(p){document.documentElement.classList.toggle('paidbg',!!p);document.body.classList.toggle('paidbg',!!p)}
-function render(m){idleNow=(m.type==='idle'||!m.type);if(!idleNow)busyAt=Date.now();clearInterval(timer);bg(false);v.className='';if(m.shopName)SHOP=m.shopName;if(m.scanIntro==='full'||m.scanIntro==='card'||m.scanIntro==='off')window.SCAN_INTRO=m.scanIntro;
+function render(m){idleNow=(m.type==='idle'||!m.type);if(!idleNow)busyAt=Date.now();try{if(typeof PosHeroScan!=='undefined')PosHeroScan.state(idleNow)}catch(e){}clearInterval(timer);bg(false);v.className='';if(m.shopName)SHOP=m.shopName;if(m.scanIntro==='full'||m.scanIntro==='card'||m.scanIntro==='off')window.SCAN_INTRO=m.scanIntro;
  if(['show_qr','paid','expired','cancelled'].indexOf(m.type)>=0)showOld();
  if(m.type==='show_qr'){v.className='qr';var q=qrcode(0,'M');q.addData(m.payload);q.make();
   v.innerHTML=shop()+'<div class="qrcard">'+q.createSvgTag({cellSize:6,margin:2,scalable:true})+'</div><div class="amt">฿ '+esc(m.amount)+'</div><div class="bar" id="bar"><i id="fill"></i></div><div class="sub">สแกนจ่ายด้วยแอปธนาคาร · เหลือเวลา <b id="t"></b> วินาที</div>'+mascotVid('qr','m-wave','min(34vw,22vh)');wireOldVid();
@@ -852,7 +852,7 @@ setTimeout(function(){if(!awOn)aw.style.display='block'},1500);
 var idleNow=true,busyAt=0,SCAN_URL='',taps=[];
 try{fetch('/scan-url',{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){SCAN_URL=/^https:\/\//.test((j&&j.url)||'')?j.url:''}).catch(function(){})}catch(e){}
 document.addEventListener('pointerdown',function(){var n=Date.now();taps=taps.filter(function(t){return n-t<1500});taps.push(n);
- if(taps.length>=3){taps=[];if(SCAN_URL&&idleNow&&Date.now()-busyAt>20000){location.href=SCAN_URL+(SCAN_URL.indexOf('?')<0?'?':'&')+'return='+encodeURIComponent(location.href)}}});
+ if(taps.length>=3){taps=[];if(typeof PosHeroScan!=='undefined')return;/* ในแอปจอลูกค้า: แอปจัดการเอง (หน้าสแกนซ้อนทับ) */if(SCAN_URL&&idleNow&&Date.now()-busyAt>20000){location.href=SCAN_URL+(SCAN_URL.indexOf('?')<0?'?':'&')+'return='+encodeURIComponent(location.href)}}});
 /*STAFFSCAN-END*/
 render({type:'idle'});connect();wake();ADS.start(function(){NEW.refresh()});
 </script></body></html>

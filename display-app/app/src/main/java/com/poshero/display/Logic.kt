@@ -45,4 +45,29 @@ object Logic {
     /** PIN = ตัวเลข 4 หลักที่ตั้งไว้แล้วและตรงกัน */
     fun pinOk(saved: String?, typed: String): Boolean =
         saved != null && saved.length == 4 && saved.all { it.isDigit() } && saved == typed
+
+    // ---------- สแกนบัตรพนักงานในแอป ----------
+
+    /** ตอบจาก /scan-url ของเคาน์เตอร์ → ลิงก์หน้าสแกน (https เท่านั้น) หรือ null ถ้ายังไม่ได้ตั้งค่า */
+    fun parseScanUrl(json: String): String? {
+        val u = Regex(""""url"\s*:\s*"([^"]*)"""").find(json)?.groupValues?.get(1) ?: return null
+        if (!u.startsWith("https://") || u.length > 300 || u.any { it.isWhitespace() || it == '\\' }) return null
+        val host = u.removePrefix("https://").substringBefore('/').substringBefore('?')
+        return if (host.isNotEmpty() && HOST.matches(host)) u else null
+    }
+
+    /** เคาะ 3 ทีติดกันภายใน 1.5 วินาที (เวลาส่งเข้ามาเอง เทสต์ได้) */
+    class TapCounter(private val windowMs: Long = 1500, private val needed: Int = 3) {
+        private val times = ArrayDeque<Long>()
+        fun tap(now: Long): Boolean {
+            while (times.isNotEmpty() && now - times.first() > windowMs) times.removeFirst()
+            times.addLast(now)
+            if (times.size >= needed) { times.clear(); return true }
+            return false
+        }
+    }
+
+    /** เปิดหน้าสแกนได้เฉพาะตอนจอว่าง และไม่มีบิลในช่วง cooldown ล่าสุด (ลูกค้าคนถัดไปอาจเข้ามา) */
+    fun scanAllowed(idle: Boolean, lastBusyAt: Long, now: Long, cooldownMs: Long = 20_000): Boolean =
+        idle && (lastBusyAt == 0L || now - lastBusyAt > cooldownMs)
 }

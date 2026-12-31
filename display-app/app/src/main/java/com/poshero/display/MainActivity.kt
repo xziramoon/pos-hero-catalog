@@ -11,6 +11,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.Manifest
+import android.content.pm.PackageManager
 import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
@@ -22,9 +24,12 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.PermissionRequest
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -48,6 +53,18 @@ class MainActivity : Activity() {
     lateinit var updater: Updater
         private set
 
+    // ---------- สแกนบัตรพนักงาน (เคาะจอ 3 ที) ----------
+    // หน้าสแกนเป็น https จึงต้องเปิดใน WebView แยกซ้อนทับ (ฝังในหน้าจอลูกค้าที่เป็น http ไม่ได้ กล้องจะใช้ไม่ได้)
+    // WebView จอลูกค้าอยู่ข้างใต้ต่อเนื่อง ไม่หลุดการเชื่อมต่อ · มีบิลเมื่อไรปิดหน้าสแกนทันที
+    @Volatile private var billIdle = true
+    @Volatile private var lastBusyAt = 0L
+    @Volatile private var scanUrl: String? = null
+    private val taps = Logic.TapCounter()
+    private var scanBox: FrameLayout? = null
+    private var scanWeb: WebView? = null
+    private var scanOpen = false
+    private var pendingScanOpen = false
+
     // เครื่องหลัก = เครื่องเดียวที่มีเสียงคลิปโฆษณา (หน้าเว็บอ่านจาก UA) เครื่องอื่นเล่นคลิปตรงกันแต่เงียบ
     private fun isMaster() = prefs(this).getBoolean("master", true)
     private fun uaFor(master: Boolean) = baseUa + " PosHeroDisplay/" + BuildConfig.VERSION_NAME + (if (master) " PosHeroMaster" else "")
@@ -68,6 +85,12 @@ class MainActivity : Activity() {
             webViewClient = Client()
             addJavascriptInterface(speaker, "PosHeroTts")
             addJavascriptInterface(MenuBridge(), "PosHeroMenu")
+            addJavascriptInterface(ScanBridge(), "PosHeroScan")
+            // นับเคาะ แต่ไม่ขวางการสัมผัสเดิม (คืน false)
+            setOnTouchListener { _, e ->
+                if (e.actionMasked == MotionEvent.ACTION_DOWN && !scanOpen && taps.tap(System.currentTimeMillis())) ui.post { tryOpenScan() }
+                false
+            }
         }
 
         offlineUrl = TextView(this).apply { setTextColor(Color.parseColor("#f8d9de")); textSize = 16f; gravity = Gravity.CENTER }
@@ -109,23 +132,120 @@ class MainActivity : Activity() {
         updater = Updater(this, web)
     }
 
+    // ---------- หน้าสแกนซ้อนทับ ----------
+    private fun fetchScanUrl(base: String) {
+        Thread {
+            try {
+                val c = java.net.URL("$base/scan-url").openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 4000; c.readTimeout = 4000
+                val body = c.inputStream.bufferedReader().use { it.readText() }
+                scanUrl = Logic.parseScanUrl(body)
+            } catch (_: Exception) { /* คงค่าเดิมไว้ */ }
+        }.start()
+    }
+
+    private fun tryOpenScan() {
+        val u = scanUrl ?: return
+        if (!Logic.scanAllowed(billIdle, lastBusyAt, System.currentTimeMillis())) return
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            pendingScanOpen = true
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), 71)
+            return
+        }
+        openScan(u)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 71 && pendingScanOpen) {
+            pendingScanOpen = false
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) scanUrl?.let { if (Logic.scanAllowed(billIdle, lastBusyAt, System.currentTimeMillis())) openScan(it) }
+            else Toast.makeText(this, "ต้องอนุญาตกล้องก่อน จึงสแกนบัตรได้", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun openScan(u: String) {
+        val host = Uri.parse(u).host ?: return
+        if (scanBox == null) {
+            val w = WebView(this).apply {
+                setBackgroundColor(Color.BLACK)
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true // เก็บรหัสเครื่องที่จับคู่ + คิวออฟไลน์
+                settings.mediaPlaybackRequiresUserGesture = false
+                addJavascriptInterface(ScanHost(), "PosHeroScanHost")
+                webViewClient = object : WebViewClient() {
+                    // อยู่เฉพาะเว็บสแกนของร้าน ห้ามพาไปที่อื่น
+                    override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest) = req.url.host != host
+                    override fun onReceivedError(view: WebView, req: WebResourceRequest, err: WebResourceError) {
+                        if (req.isForMainFrame && scanOpen) Toast.makeText(this@MainActivity, "เปิดหน้าสแกนไม่ได้ (ต่อเน็ตอยู่ไหม)", Toast.LENGTH_LONG).show()
+                    }
+                }
+                webChromeClient = object : WebChromeClient() {
+                    // ให้กล้องเฉพาะหน้าสแกนของร้านเท่านั้น
+                    override fun onPermissionRequest(request: PermissionRequest) {
+                        val ok = request.origin.host == host && request.resources.all { it == PermissionRequest.RESOURCE_VIDEO_CAPTURE }
+                        ui.post { if (ok) request.grant(request.resources) else request.deny() }
+                    }
+                }
+            }
+            val back = Button(this).apply {
+                text = "← กลับหน้าจอลูกค้า"; textSize = 18f; setOnClickListener { closeScan() }
+            }
+            scanBox = FrameLayout(this).apply {
+                setBackgroundColor(Color.BLACK)
+                visibility = View.GONE
+                addView(w, ViewGroup.LayoutParams(-1, -1))
+                addView(back, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, 12, 12, 0) })
+            }
+            scanWeb = w
+            (web.parent as ViewGroup).addView(scanBox, ViewGroup.LayoutParams(-1, -1))
+        }
+        scanOpen = true
+        scanBox?.visibility = View.VISIBLE
+        scanWeb?.loadUrl(u + (if (u.contains('?')) "&" else "?") + "embedded=1")
+    }
+
+    private fun closeScan() {
+        if (!scanOpen) return
+        scanOpen = false
+        scanBox?.visibility = View.GONE
+        scanWeb?.loadUrl("about:blank") // ปล่อยกล้อง
+    }
+
+    /** หน้าจอลูกค้าแจ้งสถานะ: ว่าง/มีบิล (เรียกจาก JavaScript) */
+    private inner class ScanBridge {
+        @android.webkit.JavascriptInterface
+        fun state(idle: Boolean) {
+            billIdle = idle
+            if (!idle) { lastBusyAt = System.currentTimeMillis(); ui.post { closeScan() } }
+        }
+    }
+
+    /** หน้าสแกนขอกลับมาจอลูกค้า (ลงเวลาเสร็จ / ไม่มีใครสแกน / กดปุ่มกลับ) */
+    private inner class ScanHost {
+        @android.webkit.JavascriptInterface
+        fun close() { ui.post { closeScan() } }
+    }
+
     override fun onResume() {
         super.onResume()
         hideBars()
         val saved = prefs(this).getString("url", null)
         if (saved == null) { startActivity(Intent(this, SetupActivity::class.java)); return }
         if (saved != url) { url = saved; offlineUrl.text = saved; web.loadUrl(saved) }
+        fetchScanUrl(Logic.baseOf(saved))
         updater.start(Logic.baseOf(saved))
     }
 
     override fun onDestroy() { speaker.shutdown(); super.onDestroy() }
 
-    override fun onPause() { super.onPause(); updater.stop() }
+    override fun onPause() { super.onPause(); closeScan(); updater.stop() }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideBars() }
 
     @Deprecated("ปุ่มย้อนกลับไม่ทำอะไร (จอลูกค้า)")
-    override fun onBackPressed() { /* ห้ามลูกค้ากดออก */ }
+    override fun onBackPressed() { if (scanOpen) closeScan() /* นอกนั้น: ห้ามลูกค้ากดออก */ }
 
     private fun hideBars() {
         if (Build.VERSION.SDK_INT >= 30) {

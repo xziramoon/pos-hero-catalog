@@ -48,6 +48,10 @@ const flush = () => new Promise((r) => setImmediate(r));
     assert.strictEqual(e.loc.href, 'http://192.168.1.10:8090/display');
   }
 
+  // อยู่ในแอปจอลูกค้า (มี PosHeroScan) → หน้าเว็บไม่พาไปไหนเอง แอปเปิดหน้าสแกนซ้อนทับให้
+  e = mkEnv({ url: 'https://x.example/scan/' }); await flush(); e.sb.PosHeroScan = { state() {} }; e.tap(0); e.tap(100); e.tap(100);
+  assert.strictEqual(e.loc.href, 'http://192.168.1.10:8090/display');
+
   // เซิร์ฟเวอร์: /scan-url คืนค่าที่ตั้ง (เฉพาะ https) และ /display ยังปกติ
   const get = (port, p) => new Promise((r) => http.get({ port, path: p }, (res) => { let d = ''; res.on('data', (x) => d += x); res.on('end', () => r([res.statusCode, d])); }));
   for (const [cfg, want] of [['https://a.example/scan/', 'https://a.example/scan/'], ['', ''], ['http://x/scan', '']]) {
@@ -58,5 +62,6 @@ const flush = () => new Promise((r) => setImmediate(r));
   }
   // render() ต้องตั้ง idleNow จากชนิดข้อความ
   assert.ok(html.includes("idleNow=(m.type==='idle'||!m.type);if(!idleNow)busyAt=Date.now();"));
+  assert.ok(html.includes("PosHeroScan.state(idleNow)")); // แจ้งแอปทุกครั้งที่สถานะจอเปลี่ยน
   console.log('qrlock-staff-scan-link: all tests passed');
 })().catch((err) => { console.error(err); process.exit(1); });
