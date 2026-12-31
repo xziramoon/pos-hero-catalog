@@ -191,7 +191,7 @@ class MainActivity : Activity() {
                 }
             }
             val back = Button(this).apply {
-                text = "← กลับหน้าจอลูกค้า"; textSize = 18f; setOnClickListener { closeScan() }
+                text = "กลับหน้าจอลูกค้า"; textSize = 18f; setOnClickListener { closeScan() }
             }
             scanBox = FrameLayout(this).apply {
                 setBackgroundColor(Color.BLACK)
