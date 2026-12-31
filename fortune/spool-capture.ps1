@@ -16,6 +16,7 @@ param(
     [string]$SpoolDir = (Join-Path $env:SystemRoot 'System32\spool\PRINTERS'),
     [int]$MaxJobs = 8,
     [int]$MaxMinutes = 30,
+    [int]$StaleSeconds = 120,   # ไฟล์ที่ค้างใน spool เก่ากว่านี้ตอนเริ่ม = ของเก่า ข้าม (ไม่นับเป็นงานที่จับได้)
     [switch]$NoAdminCheck   # ใช้ทดสอบกับโฟลเดอร์จำลองเท่านั้น
 )
 
@@ -34,6 +35,7 @@ Log "start spool=$SpoolDir max=$MaxJobs jobs / $MaxMinutes min"
 
 $MaxBytes = 20MB
 $deadline = (Get-Date).AddMinutes($MaxMinutes)
+$stale = @{}      # base name ของงานเก่าที่ค้างใน spool (ข้าม)
 $own = @{}       # base name ที่เป็นงานของแอป (ข้าม)
 $tracked = @{}   # base name -> @{ Target; Last(byte[]); Name; Gone(bool) }
 $ownMarker = [Text.Encoding]::Unicode.GetBytes('POS Hero')
@@ -78,6 +80,14 @@ while ($true) {
         foreach ($spl in (Get-ChildItem -LiteralPath $SpoolDir -Filter '*.SPL' -File -ErrorAction Stop)) {
             $base = $spl.BaseName
             if ($own.ContainsKey($base)) { continue }
+            if ($stale.ContainsKey($base)) { $present[$base] = $true; continue }
+            if (-not $tracked.ContainsKey($base)) {
+                # งานที่ค้างอยู่ใน spool ตั้งแต่ก่อนเราเริ่ม (สร้าง/แก้ไขล่าสุดนานกว่า StaleSeconds) = ของเก่า ไม่ใช่บิลที่เพิ่งพิมพ์ → ข้าม
+                $nowT = Get-Date
+                if (($nowT - $spl.CreationTime).TotalSeconds -gt $StaleSeconds -and ($nowT - $spl.LastWriteTime).TotalSeconds -gt $StaleSeconds) {
+                    $stale[$base] = $true; $present[$base] = $true; Log "skip stale $($spl.Name)"; continue
+                }
+            }
             $present[$base] = $true
             if (-not $tracked.ContainsKey($base)) {
                 if ($ending) { continue }   # ใกล้จบแล้ว ไม่รับงานใหม่

@@ -49,6 +49,24 @@ function loadFonts(fontDir) {
 
 const readableScore = (t) => { let k = 0; for (const ch of t) { const c = ch.codePointAt(0); if ((c >= 0xe00 && c <= 0xe7f) || (c >= 0x20 && c < 0x7f)) k++; } return k / Math.max(1, t.length); };
 
+// Tahoma มีวรรณยุกต์ "แบบเตี้ย" (ใช้เมื่ออยู่เหนือสระบน เช่น ที่ นี้ ผึ้ง) เป็นกลีฟที่ไม่อยู่ใน cmap
+// → เดิมกลายเป็น U+FFFD แล้วถูกทิ้ง (ชื่อสินค้าเลยเป็น "ที�" "นํ�า"). ตำแหน่งกลีฟอยู่ติดกัน: 1143-1146 = ่ ้ ๊ ๋
+// (ห่างจากตัวปกติ 1173-1176 เท่ากัน 30), 1183 = วรรณยุกต์เหนือไม้หันอากาศ (ทั้ง ตั้ง) = ้ ; ใช้เฉพาะ Tahoma
+const TAHOMA_LOW_TONES = new Map([[1143, 0x0e48], [1144, 0x0e49], [1145, 0x0e4a], [1146, 0x0e4b]]);
+function decodeGlyphs(ids, cmap, fontName) {
+  const tahoma = /^tahoma/i.test(fontName || '');
+  let out = '';
+  for (const g of ids) {
+    let u = cmap.get(g);
+    if (!u && tahoma) {
+      if (TAHOMA_LOW_TONES.has(g)) u = TAHOMA_LOW_TONES.get(g);
+      else if (g === 1183 && out.endsWith('ั')) u = 0x0e49;
+    }
+    out += String.fromCodePoint(u || 0xfffd);
+  }
+  return out;
+}
+
 // ---------- EMF → บรรทัดข้อความ ----------
 // → [{ y, parts:[{x,text}], text }]  (เรียงบนลงล่าง; ส่วนในบรรทัดเรียงซ้ายไปขวา)
 function extractLines(buf, opts = {}) {
@@ -88,7 +106,7 @@ function extractLines(buf, opts = {}) {
     let best = null, bestScore = -1;
     const cands = fonts.length ? fonts : [null];
     for (const f of cands) {
-      const parts = r.items.map((q) => ({ x: q.x, text: q.glyph ? (f ? q.ids.map((g) => String.fromCodePoint(maps[f].get(g) || 0xfffd)).join('') : '') : String.fromCharCode(...q.ids) }));
+      const parts = r.items.map((q) => ({ x: q.x, text: q.glyph ? (f ? decodeGlyphs(q.ids, maps[f], f) : '') : String.fromCharCode(...q.ids) }));
       const sc = readableScore(parts.map((q) => q.text).join(''));
       if (sc > bestScore) { bestScore = sc; best = parts; }
     }
@@ -171,4 +189,4 @@ function billToBasket(bill, catalog) {
   return { matched: [...q.values()], unmatched };
 }
 
-module.exports = { parseCmap, loadFonts, extractLines, parseBill, readBill, normThai, createMatcher, billToBasket };
+module.exports = { decodeGlyphs, parseCmap, loadFonts, extractLines, parseBill, readBill, normThai, createMatcher, billToBasket };

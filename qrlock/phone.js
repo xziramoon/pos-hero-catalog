@@ -24,6 +24,35 @@ function displayArgs(url) {
   return ['shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', url, '--es', 'com.android.browser.application_id', 'poshero.qrdisplay'];
 }
 
+// เสียงกระดิ่งเงินเข้า (WAV 16-bit mono) สร้างจากโค้ด — ไว้ push ไปเล่นบนมือถือ ไม่ต้องมีไฟล์เสียงแนบ
+function makeChimeWav(rate = 22050) {
+  const notes = [[784, 0, 0.5, 0.3], [1319, 0.16, 1.1, 0.36]]; // [Hz, เริ่ม(วิ), ยาว(วิ), ดัง]
+  const total = Math.ceil(rate * 1.4);
+  const s = new Float64Array(total);
+  for (const [f, t0, dur, vol] of notes) {
+    for (const [mul, amp] of [[1, 1], [2.76, 0.28], [5.4, 0.1]]) {
+      const start = Math.floor(t0 * rate), len = Math.floor(dur * rate);
+      for (let i = 0; i < len && start + i < total; i++) {
+        const t = i / rate;
+        const env = Math.min(1, t / 0.012) * Math.exp(-5 * t / dur);
+        s[start + i] += Math.sin(2 * Math.PI * f * mul * t) * vol * amp * env;
+      }
+    }
+  }
+  const data = Buffer.alloc(total * 2);
+  for (let i = 0; i < total; i++) data.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(s[i] * 32767))), i * 2);
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0); h.writeUInt32LE(36 + data.length, 4); h.write('WAVEfmt ', 8);
+  h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22);
+  h.writeUInt32LE(rate, 24); h.writeUInt32LE(rate * 2, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34);
+  h.write('data', 36); h.writeUInt32LE(data.length, 40);
+  return Buffer.concat([h, data]);
+}
+const REMOTE_SOUND = '/sdcard/Download/poshero-paid.wav';
+function soundArgs() {
+  return ['shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', 'file://' + REMOTE_SOUND, '-t', 'audio/wav', '--activity-no-history'];
+}
+
 function createPhone({ dir, getCfg, exec = execFile }) {
   const localAdb = () => path.join(dir, 'platform-tools', 'adb.exe');
   function adbPath() {
@@ -112,7 +141,19 @@ function createPhone({ dir, getCfg, exec = execFile }) {
     if (!r.ok) return r;
     return onPhone(displayArgs(url));
   }
-  return { adbPath, install, pair, connect, status, listApps, openPay, openDisplay };
+  // เล่นเสียงเงินเข้าบนมือถือ: push ไฟล์ WAV แล้วสั่งเปิดด้วยตัวเล่นเสียงของเครื่อง (ผลต่างกันตามรุ่น — มีปุ่มทดสอบในหน้าตั้งค่า)
+  async function playSound() {
+    const e = await ensure();
+    if (!e.ok) return e;
+    const local = path.join(dir, 'poshero-paid.wav');
+    try { fs.mkdirSync(dir, { recursive: true }); if (!fs.existsSync(local)) fs.writeFileSync(local, makeChimeWav()); } catch (err) { return { ok: false, error: err.message }; }
+    const c = getCfg();
+    const pushed = await run(['-s', c.address, 'push', local, REMOTE_SOUND], 10000);
+    if (!pushed.ok) return pushed;
+    await onPhone(['shell', 'input', 'keyevent', 'KEYCODE_WAKEUP']);
+    return onPhone(soundArgs());
+  }
+  return { adbPath, install, pair, connect, status, listApps, openPay, openDisplay, playSound };
 }
 
-module.exports = { createPhone, parseDevices, parsePackages, launchArgs, displayArgs, ADDR_RE, PKG_RE };
+module.exports = { createPhone, parseDevices, parsePackages, launchArgs, displayArgs, soundArgs, makeChimeWav, ADDR_RE, PKG_RE };

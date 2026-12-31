@@ -1,0 +1,311 @@
+'use strict';
+// ระบบสมาชิก LINE ต่อกับเส้นทางพิมพ์จริง (fortune-main.handleBatch) — ของปลอมทั้งหมด: ไม่โหลด electron ไม่แตะเครื่องพิมพ์/เน็ต
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const Module = require('module');
+const cp = require('child_process');
+const { EventEmitter } = require('events');
+
+const CUT = Buffer.from([0x1b, 0x64, 0x02, 0x1d, 0x56, 0x41, 0x00]);
+const countCuts = (b) => { let k = 0, i = -1; while ((i = b.indexOf(CUT, i + 1)) !== -1) k++; return k; };
+const endsWithCut = (b) => b.subarray(b.length - CUT.length).equals(CUT);
+const count = (b, s) => b.toString('latin1').split(s).length - 1;
+
+// ---- ของปลอม ----
+const sent = [];
+cp.execFile = (file, args, opts, cb) => { const i = args.indexOf('-FilePath'); sent.push(fs.readFileSync(args[i + 1])); cb(null, '', ''); };
+cp.spawn = () => { const c = new EventEmitter(); c.stdout = new EventEmitter(); c.stdout.setEncoding = () => {}; c.stderr = new EventEmitter(); c.kill = () => {}; return c; };
+const fakeRenderer = {
+  renderAll: async () => new Array(100).fill(Buffer.from('SLP')),
+  renderSingle: async () => Buffer.from('SLP'),
+  renderPayQr: async () => Buffer.from('PQR'),
+  renderCoupon: async () => Buffer.from('CPN'),
+  closeAll() {}
+};
+const electronStub = { BrowserWindow: class {}, Notification: class { show() {} }, ipcMain: { handle() {}, on() {} }, clipboard: {}, shell: {}, screen: {} };
+const origLoad = Module._load;
+Module._load = function (req, parent) {
+  if (req === 'electron') return electronStub;
+  if (req === './slip-renderer' && parent && /fortune-main\.js$/.test(parent.filename)) return fakeRenderer;
+  return origLoad.apply(this, arguments);
+};
+const fm = require('../fortune/fortune-main');
+const member = require('../member');
+
+// ---- EMF จำลองของบิล POS ----
+const emfRec = (type, body) => { const b = Buffer.alloc(8 + body.length); b.writeUInt32LE(type, 0); b.writeUInt32LE(b.length, 4); body.copy(b, 8); return b; };
+const emfTxt = (x, y, str) => { const ids = [...str].map((c) => c.charCodeAt(0)); const body = Buffer.alloc(68 + ids.length * 2);
+  body.writeInt32LE(x, 28); body.writeInt32LE(y, 32); body.writeUInt32LE(ids.length, 36); body.writeUInt32LE(76, 40); ids.forEach((v, i) => body.writeUInt16LE(v, 68 + i * 2)); return emfRec(84, body); };
+function billFile(billNo, total, lines) {
+  const recs = []; let y = 100;
+  for (const [name, unit, qty] of lines) { recs.push(emfTxt(4, y, name)); y += 30; recs.push(emfTxt(4, y, unit.toFixed(2) + ' X ' + qty)); recs.push(emfTxt(481, y, (unit * qty).toFixed(2))); y += 30; }
+  recs.push(emfTxt(4, y, lines.length + ' รายการ'), emfTxt(481, y, total.toFixed(2))); y += 30;
+  recs.push(emfTxt(4, y, 'เลขที่:' + billNo));
+  const hdr = Buffer.alloc(96); hdr.write(' EMF', 32, 'latin1');
+  return Buffer.concat([Buffer.alloc(44), emfRec(1, hdr), ...recs, emfRec(14, Buffer.alloc(12)), Buffer.alloc(3000)]);
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let fileNo = 0;
+async function putBill(dir, billNo, total, lines) {
+  fs.mkdirSync(path.join(dir, 'bills'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'bills', 'FP' + (++fileNo) + '.SPL'), billFile(billNo, total, lines));
+  await sleep(30); fm._getBillSrc().poll(); await sleep(30); fm._getBillSrc().poll();
+}
+let jobId = 5000;
+const batch = (docs) => fm._handleBatch(docs.map((doc) => ({ id: ++jobId, doc })));
+
+// ---- ตั้งค่าแต่ละเคส ----
+// เคสพิมพ์ QR (ทางสำรอง) — ปิดยืนยันที่จอ
+const MEMBER_ON = { enabled: true, branch: 'W', workerUrl: 'https://member.example.workers.dev', shopKey: 'k'.repeat(32), liffId: '1234567890-TestLiff', printQr: true, displayConfirm: false };
+// ค่าเริ่มต้นใหม่: ไม่พิมพ์ QR, ยืนยันที่จอลูกค้า
+const MEMBER_DISPLAY = { enabled: true, branch: 'W', workerUrl: 'https://member.example.workers.dev', shopKey: 'k'.repeat(32), liffId: '1234567890-TestLiff' };
+let renders = [], failRender = false, fetchCalls = [], fetchStatus = 200, overlays = [], sessionConfirmed = false;
+const fakeFetch = async (url, o) => {
+  const body = o && o.body ? JSON.parse(o.body) : null;
+  fetchCalls.push({ url, o, body });
+  let data = { ok: fetchStatus < 300, error: 'x', message: 'ข้อความ' };
+  if (fetchStatus < 300 && url.endsWith('/member/api/sessions')) data = { sessionId: 'SESSAAAA22', expiresAt: Date.now() + 180000 };
+  else if (fetchStatus < 300 && url.endsWith('/member/api/sessions/by-phone')) data = body.phone === '0812345678' ? { status: 'ok', sessionId: 'SESSPHON22', nickname: 'พี่เอ' } : { status: 'not_found' };
+  else if (fetchStatus < 300 && url.endsWith('/member/api/sessions/SESSAAAA22')) data = sessionConfirmed ? { status: 'confirmed', nickname: 'พี่เอ' } : { status: 'waiting' };
+  else if (fetchStatus < 300 && url.endsWith('/member/api/receipts')) data = { ok: true, receiptId: body.receiptId, member: body.sessionId ? { bound: true, pushed: true, nickname: 'พี่เอ' } : null };
+  return { ok: fetchStatus < 300, status: fetchStatus, json: async () => data };
+};
+
+function setup({ fortune = {}, memberCfg = null } = {}) {
+  sent.length = 0; renders = []; failRender = false; fetchCalls = []; fetchStatus = 200; overlays = []; sessionConfirmed = false;
+  try { member.shutdown(); } catch (e) { /* ignore */ }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'member-flow-'));
+  fs.writeFileSync(path.join(dir, 'fortune-settings.json'), JSON.stringify({ mode: 'on', docFilter: 'document', printerName: 'TestPrinter', ...fortune }));
+  if (memberCfg) fs.writeFileSync(path.join(dir, 'member-config.json'), JSON.stringify(memberCfg));
+  const app = { getPath: () => dir, isPackaged: false, getVersion: () => 't' };
+  member.init({ app, log: () => {}, fetch: fakeFetch, showOverlay: (m) => overlays.push(m), renderQr: async (c) => { renders.push(c); if (failRender) throw new Error('render boom'); return Buffer.from('MQR'); } });
+  fm.init({ app, member, getMainWindow: () => null, buildRaster: () => Buffer.alloc(0), getCatalogItems: () => [], billDir: path.join(dir, 'bills'), billSettleMs: 5 });
+  return dir;
+}
+const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
+const ITEMS = [['ซีอิ๊วขาว', 45, 2], ['น้ำมันพืช', 60, 1]];
+
+let n = 0;
+const run = async (name, fn) => { await fn(); n++; console.log('PASS ' + name); };
+
+(async () => {
+  await run('ปิดระบบสมาชิก (ค่าเริ่มต้น) → พิมพ์เหมือนเดิม ไม่มี QR ไม่ดึงบิล', async () => {
+    const dir = setup();
+    await putBill(dir, 'WR251210-15', 150, ITEMS);
+    await batch(['document']);
+    assert.strictEqual(sent.length, 1); assert.strictEqual(count(sent[0], 'MQR'), 0);
+    assert.strictEqual(countCuts(sent[0]), 1); assert.ok(endsWithCut(sent[0]));
+    assert.strictEqual(fm._getBillSrc().pending(), 1, 'บิลไม่ถูกดึงไปไหน');
+    assert.ok(!fs.existsSync(path.join(dir, 'member-receipts.json')));
+  });
+
+  await run('เปิด + ตั้งค่าไม่ครบ → เหมือนปิด', async () => {
+    const dir = setup({ memberCfg: { enabled: true, branch: 'W' } });
+    await putBill(dir, 'WR251210-15', 150, ITEMS);
+    await batch(['document']);
+    assert.strictEqual(count(sent[0], 'MQR'), 0); assert.strictEqual(member.wantsBills(), false);
+  });
+
+  await run('เปิด → เซียมซี + QR รับใบเสร็จ ก่อนตัดครั้งเดียว, เข้าคิวส่ง, จำบิลไว้', async () => {
+    const dir = setup({ memberCfg: MEMBER_ON });
+    await putBill(dir, 'WR251210-15', 150, ITEMS);
+    await batch(['document']);
+    const b = sent[0];
+    assert.ok(b.indexOf('SLP') >= 0 && b.indexOf('MQR') > b.indexOf('SLP'), 'QR ต่อท้ายเซียมซี');
+    assert.strictEqual(countCuts(b), 1); assert.ok(endsWithCut(b));
+    assert.strictEqual(renders.length, 1);
+    assert.ok(/^https:\/\/liff\.line\.me\/1234567890-TestLiff\/r\?id=W-WR251210-15-[A-Z2-9]{6}$/.test(renders[0].url), renders[0].url);
+    assert.ok(renders[0].lines.includes('ใบเสร็จรับเงิน'));
+    const map = readJson(path.join(dir, 'member-receipts.json'));
+    assert.strictEqual(Object.keys(map)[0], 'W:WR251210-15');
+    await sleep(150); // drain ส่งขึ้น Worker
+    const call = fetchCalls.find((c) => c.url.endsWith('/member/api/receipts'));
+    assert.ok(call, 'ส่งขึ้น Worker'); assert.strictEqual(call.o.headers['X-Shop-Key'], 'k'.repeat(32));
+    assert.strictEqual(call.body.total, 150); assert.strictEqual(call.body.items.length, 2); assert.strictEqual(call.body.mismatch, false);
+    assert.strictEqual(member.getState().pending, 0, 'ส่งสำเร็จ = ออกจากคิว');
+  });
+
+  await run('บิลพิมพ์ซ้ำ (เลขเดิม) → QR เดิม, ไม่ส่งซ้ำ', async () => {
+    const dir = setup({ memberCfg: MEMBER_ON });
+    await putBill(dir, 'WR251210-20', 150, ITEMS);
+    await batch(['document']);
+    const first = renders[0].url;
+    await sleep(150); const sends = fetchCalls.length;
+    sent.length = 0;
+    await putBill(dir, 'WR251210-20', 150, ITEMS); // พิมพ์ซ้ำ
+    await batch(['document']);
+    assert.strictEqual(renders.length, 2); assert.strictEqual(renders[1].url, first, 'QR เดิม');
+    assert.strictEqual(count(sent[0], 'MQR'), 1);
+    await sleep(150); assert.strictEqual(fetchCalls.length, sends, 'ไม่ส่งบิลซ้ำ');
+  });
+
+  await run('ยอดไม่ตรง → ไม่พิมพ์ QR แต่ยังส่งขึ้น Worker (ติดธง mismatch)', async () => {
+    const dir = setup({ memberCfg: MEMBER_ON });
+    await putBill(dir, 'WR251210-30', 999, ITEMS);
+    await batch(['document']);
+    assert.strictEqual(count(sent[0], 'MQR'), 0); assert.strictEqual(countCuts(sent[0]), 1);
+    await sleep(150);
+    const call = fetchCalls.find((c) => c.url.endsWith('/member/api/receipts'));
+    assert.ok(call && call.body.mismatch === true);
+  });
+
+  await run('สร้าง QR พลาด → เซียมซี + ตัดกระดาษยังทำงาน', async () => {
+    const dir = setup({ memberCfg: MEMBER_ON });
+    failRender = true;
+    await putBill(dir, 'WR251210-40', 150, ITEMS);
+    await batch(['document']);
+    assert.strictEqual(sent.length, 1); assert.ok(sent[0].indexOf('SLP') >= 0);
+    assert.strictEqual(count(sent[0], 'MQR'), 0); assert.strictEqual(countCuts(sent[0]), 1); assert.ok(endsWithCut(sent[0]));
+  });
+
+  await run('โมดูลสมาชิกพังทั้งก้อน (throw) → เซียมซี + ตัดกระดาษยังทำงาน', async () => {
+    const dir = setup({ memberCfg: MEMBER_ON });
+    const orig = member.partForBills;
+    member.partForBills = async () => { throw new Error('member crashed'); };
+    try {
+      await putBill(dir, 'WR251210-41', 150, ITEMS);
+      await batch(['document']);
+      assert.strictEqual(sent.length, 1); assert.ok(sent[0].indexOf('SLP') >= 0); assert.strictEqual(countCuts(sent[0]), 1);
+    } finally { member.partForBills = orig; }
+  });
+
+  await run('นอกช่วงวันที่เซียมซี (ตัดอย่างเดียว) → QR รับใบเสร็จ + QR โอนเงิน + ตัดครั้งเดียว', async () => {
+    const rq = require('../fortune/receipt-qr').shared;
+    const dir = setup({ fortune: { startDate: '2000-01-01', endDate: '2000-01-02' }, memberCfg: MEMBER_ON });
+    rq.arm({ payload: 'P', amount: '150.00' });
+    await putBill(dir, 'WR251210-50', 150, ITEMS);
+    await batch(['document']);
+    const b = sent[0];
+    assert.strictEqual(count(b, 'SLP'), 0);
+    assert.ok(b.indexOf('MQR') >= 0 && b.indexOf('PQR') > b.indexOf('MQR'), 'QR ใบเสร็จ แล้วตามด้วย QR โอน');
+    assert.strictEqual(countCuts(b), 1); assert.ok(endsWithCut(b));
+    assert.strictEqual(rq.peek(), null); rq.clear();
+  });
+
+  await run('ไม่มีบิลที่อ่านได้ → ไม่มี QR, ตัดปกติ', async () => {
+    setup({ memberCfg: MEMBER_ON });
+    await batch(['document']);
+    assert.strictEqual(count(sent[0], 'MQR'), 0); assert.strictEqual(countCuts(sent[0]), 1);
+  });
+
+  await run('ปิดพิมพ์ QR → ยังส่งใบเสร็จขึ้น Worker', async () => {
+    const dir = setup({ memberCfg: { ...MEMBER_ON, printQr: false } });
+    await putBill(dir, 'WR251210-60', 150, ITEMS);
+    await batch(['document']);
+    assert.strictEqual(count(sent[0], 'MQR'), 0);
+    await sleep(150); assert.ok(fetchCalls.some((c) => c.url.endsWith('/member/api/receipts')));
+  });
+
+  await run('เน็ตหลุด/Shop Key ผิด → ค้างในคิว; ข้อมูลผิด (400) → ทิ้ง', async () => {
+    const dir = setup({ memberCfg: MEMBER_ON });
+    fetchStatus = 503;
+    await putBill(dir, 'WR251210-70', 150, ITEMS);
+    await batch(['document']); await sleep(150);
+    assert.strictEqual(member.getState().pending, 1); assert.strictEqual(member.getState().lastSend.ok, false);
+    fetchStatus = 401; member.applyConfig({}); await sleep(150);
+    assert.strictEqual(member.getState().pending, 1); assert.strictEqual(member.getState().lastSend.error, 'Shop Key ไม่ถูกต้อง');
+    fetchStatus = 400; member.applyConfig({}); await sleep(150);
+    assert.strictEqual(member.getState().pending, 0);
+  });
+
+  await run('ค่าตั้ง: ปุ่มลัดไม่มี Ctrl/Alt ถูกปฏิเสธ, Shop Key ไม่ส่งกลับหน้าจอ, เว้นว่าง = คงเดิม', async () => {
+    const dir = setup({ memberCfg: MEMBER_ON });
+    const bad = member.applyConfig({ scanHotkey: 'F9' });
+    assert.strictEqual(bad.ok, false); assert.ok(/Ctrl หรือ Alt/.test(bad.error));
+    const ok = member.applyConfig({ scanHotkey: 'ctrl+shift+k', shopKey: '' });
+    assert.strictEqual(ok.ok, true); assert.strictEqual(ok.state.config.scanHotkey, 'Ctrl+Shift+K');
+    assert.strictEqual(ok.state.config.shopKey, undefined); assert.strictEqual(ok.state.config.hasShopKey, true);
+    assert.strictEqual(readJson(path.join(dir, 'member-config.json')).shopKey, 'k'.repeat(32));
+    assert.strictEqual(member.applyConfig({ enabled: false }).state.ready, false);
+  });
+
+  await run('ค่าเริ่มต้นใหม่: ไม่พิมพ์ QR — ลูกค้ายืนยันที่จอ แล้วบิลเข้า LINE', async () => {
+    const dir = setup({ memberCfg: MEMBER_DISPLAY });
+    member.onCart({ type: 'cart', items: [{ id: 'a' }], total: 150 }); await sleep(30);
+    const qr = overlays.find((o) => o.state === 'qr');
+    assert.ok(qr && qr.url === 'https://liff.line.me/1234567890-TestLiff/j?s=SESSAAAA22', JSON.stringify(overlays));
+    sessionConfirmed = true;
+    await sleep(2700); // poll ทุก 2.5 วิ
+    assert.ok(overlays.some((o) => o.state === 'confirmed'), JSON.stringify(overlays));
+    assert.ok(!overlays.some((o) => 'nickname' in o), 'จอลูกค้าห้ามโชว์ชื่อ: ' + JSON.stringify(overlays));
+    member.onCart({ type: 'pay', due: 150 });
+    await putBill(dir, 'WR251210-90', 150, ITEMS);
+    await batch(['document']);
+    assert.strictEqual(count(sent[0], 'MQR'), 0, 'ไม่พิมพ์ QR'); assert.strictEqual(countCuts(sent[0]), 1); assert.ok(endsWithCut(sent[0]));
+    await sleep(200);
+    const call = fetchCalls.find((c) => c.url.endsWith('/member/api/receipts'));
+    assert.ok(call && call.body.sessionId === 'SESSAAAA22' && call.body.billNo === 'WR251210-90', JSON.stringify(call && call.body));
+    assert.ok(overlays.some((o) => o.state === 'sending'));
+    assert.strictEqual(overlays[overlays.length - 1].state, 'sent');
+    const st = member.getState();
+    assert.strictEqual(st.lastMember.pushed, true); assert.strictEqual(st.lastMember.nickname, 'พี่เอ');
+  });
+
+  await run('ยืนยันที่จอแล้ว บิลถัดไปของคนอื่นไม่ติดไป (session ใช้ครั้งเดียว)', async () => {
+    const dir = setup({ memberCfg: MEMBER_DISPLAY });
+    member.onCart({ type: 'cart', items: [{ id: 'a' }], total: 150 }); await sleep(30);
+    sessionConfirmed = true; await sleep(2700);
+    await putBill(dir, 'WR251210-91', 150, ITEMS); await batch(['document']); await sleep(200);
+    sent.length = 0;
+    await putBill(dir, 'WR251210-92', 150, ITEMS); await batch(['document']); await sleep(200);
+    const second = fetchCalls.filter((c) => c.url.endsWith('/member/api/receipts')).find((c) => c.body.billNo === 'WR251210-92');
+    assert.ok(second && !second.body.sessionId, JSON.stringify(second && second.body));
+  });
+
+  await run('บิลพิมพ์ซ้ำห้ามผูกกับลูกค้าที่เพิ่งยืนยัน — บิลใหม่ใบถัดไปได้ไป', async () => {
+    const dir = setup({ memberCfg: MEMBER_DISPLAY });
+    await putBill(dir, 'WR251210-95', 150, ITEMS); await batch(['document']); await sleep(200); // บิลเดิมออกไปแล้ว
+    member.onCart({ type: 'cart', items: [{ id: 'a' }], total: 150 }); await sleep(30);
+    sessionConfirmed = true; await sleep(2700);
+    fetchCalls.length = 0;
+    await putBill(dir, 'WR251210-95', 150, ITEMS); await batch(['document']); await sleep(200); // พิมพ์ซ้ำ (เลขเดิม)
+    const rep = fetchCalls.filter((c) => c.url.endsWith('/member/api/receipts') && c.body.billNo === 'WR251210-95');
+    assert.ok(rep.every((c) => !c.body.sessionId), 'บิลพิมพ์ซ้ำต้องไม่แนบ session: ' + JSON.stringify(rep.map((c) => c.body.sessionId)));
+    await putBill(dir, 'WR251210-96', 150, ITEMS); await batch(['document']); await sleep(200);
+    const fresh = fetchCalls.find((c) => c.url.endsWith('/member/api/receipts') && c.body.billNo === 'WR251210-96');
+    assert.ok(fresh && fresh.body.sessionId === 'SESSAAAA22', 'บิลใหม่ต้องได้ session: ' + JSON.stringify(fresh && fresh.body.sessionId));
+  });
+
+  await run('พิมพ์เบอร์สมาชิกที่เคาน์เตอร์ → จอขึ้น "ส่งเข้า LINE" (ไม่มีชื่อ) → บิลแนบ session จากเบอร์', async () => {
+    const dir = setup({ memberCfg: MEMBER_DISPLAY });
+    member.onCart({ type: 'cart', items: [{ id: 'a' }], total: 150 }); await sleep(30);
+    assert.ok(overlays.some((o) => o.state === 'qr'), 'มี QR รออยู่ก่อน');
+    const bad = await member.submitPhone('12345');
+    assert.strictEqual(bad.ok, false); assert.ok(/10 หลัก/.test(bad.message));
+    assert.ok(!fetchCalls.some((c) => c.url.endsWith('/by-phone')), 'เบอร์ผิดรูปแบบไม่ยิงขึ้น Worker');
+    const nf = await member.submitPhone('0899999999');
+    assert.strictEqual(nf.ok, false); assert.ok(/ไม่พบเบอร์/.test(nf.message));
+    assert.notStrictEqual(overlays[overlays.length - 1].state, 'confirmed', 'ไม่พบ = ไม่เปลี่ยนจอ');
+    const ok = await member.submitPhone('081-234-5678');
+    assert.deepStrictEqual(ok, { ok: true, nickname: 'พี่เอ' }); // แคชเชียร์เห็นชื่อ
+    assert.deepStrictEqual(overlays[overlays.length - 1], { state: 'confirmed' }); // จอลูกค้าไม่เห็น
+    assert.ok(fetchCalls.filter((c) => c.url.endsWith('/by-phone')).pop().body.phone === '0812345678', 'ส่งเบอร์ที่ทำให้เป็นรูปแบบมาตรฐานแล้ว');
+    member.onCart({ type: 'pay', due: 150 });
+    await putBill(dir, 'WR251210-93', 150, ITEMS); await batch(['document']); await sleep(200);
+    const call = fetchCalls.find((c) => c.url.endsWith('/member/api/receipts'));
+    assert.ok(call && call.body.sessionId === 'SESSPHON22', JSON.stringify(call && call.body));
+    assert.strictEqual(overlays[overlays.length - 1].state, 'sent');
+    assert.ok(!overlays.some((o) => 'nickname' in o), 'จอลูกค้าห้ามโชว์ชื่อ: ' + JSON.stringify(overlays));
+    assert.ok(!JSON.stringify(call.body).includes('0812345678'), 'เบอร์ไม่ติดไปกับบิล');
+  });
+
+  await run('ปิดยืนยันที่จอ/ระบบปิด → พิมพ์เบอร์ไม่ได้ ไม่ยิง Worker', async () => {
+    setup({ memberCfg: MEMBER_ON }); // displayConfirm: false
+    const r = await member.submitPhone('0812345678');
+    assert.strictEqual(r.ok, false); assert.ok(/ปิดอยู่|ไม่ครบ/.test(r.message));
+    assert.ok(!fetchCalls.some((c) => c.url.endsWith('/by-phone')));
+  });
+
+  await run('เน็ตหลุดตอนพิมพ์เบอร์ → บอกแคชเชียร์ ไม่ค้าง', async () => {
+    setup({ memberCfg: MEMBER_DISPLAY });
+    fetchStatus = 503;
+    const r = await member.submitPhone('0812345678');
+    assert.strictEqual(r.ok, false); assert.ok(/เชื่อมต่อ/.test(r.message), r.message);
+  });
+
+  member.shutdown();
+  console.log(`\n${n} member flow tests passed`);
+  process.exit(0);
+})().catch((e) => { console.error(e); process.exit(1); });

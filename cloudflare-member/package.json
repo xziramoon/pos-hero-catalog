@@ -1,0 +1,15 @@
+{
+  "name": "pos-hero-member",
+  "private": true,
+  "description": "ระบบสมาชิก อึ้งลักเส็ง บน LINE OA (ใบเสร็จอิเล็กทรอนิกส์ + แต้ม) — แยกจาก cloudflare-inbox",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node test/core.test.mjs",
+    "smoke": "node test/member-smoke.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

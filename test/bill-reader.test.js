@@ -108,3 +108,42 @@ t += 100; src.poll(); t += 1500; src.poll(); assert.strictEqual(src.pending(), 0
 const src2 = createBillSource({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'billsrc2-')), readBill, now: () => t, settleMs: 10, ttlMs: 1000 });
 assert.strictEqual(src2.heartbeatAgeMs(), Infinity);
 console.log('bill-reader: ok');
+
+// วรรณยุกต์แบบเตี้ยของ Tahoma (กลีฟนอก cmap) ต้องถอดเป็นวรรณยุกต์จริง ไม่ใช่ทิ้งเป็น U+FFFD
+{
+  const BR = require('../fortune/bill-reader');
+  const cm = new Map([[100, 0x0e17], [101, 0x0e35], [102, 0x0e19], [103, 0x0e31], [104, 0x0e07]]); // ท ี น ั ง
+  assert.strictEqual(BR.decodeGlyphs([100, 101, 1143], cm, 'tahoma.ttf'), 'ที\u0e48');
+  assert.strictEqual(BR.decodeGlyphs([100, 103, 1183, 104], cm, 'tahomabd.ttf'), 'ทั\u0e49ง');
+  assert.strictEqual(BR.decodeGlyphs([102, 1183], cm, 'tahoma.ttf'), 'น\ufffd'); // 1183 ไม่ตามหลังไม้หันอากาศ = ไม่เดา
+  assert.strictEqual(BR.decodeGlyphs([100, 1143], cm, 'LeelawUI.ttf'), 'ท\ufffd'); // ฟอนต์อื่น ไม่ใช้ตารางนี้
+  console.log('ok - tahoma low tone marks decode');
+}
+
+// ---- บิลเก่า: วันที่บนบิลเก่า/ล้ำอนาคตผิดปกติ ไม่เข้าคิว (กันบิลค้างใน spool ไปแย่งผูกลูกค้า)
+{
+  const BS = require('../fortune/bill-source');
+  const p = BS.parseBillDate;
+  const D = (y, m, d, h, mi) => new Date(y, m - 1, d, h, mi).getTime();
+  assert.strictEqual(p('14-09-2566 18:59'), D(2023, 9, 14, 18, 59));
+  assert.strictEqual(p('14-09-2023 18:59'), D(2023, 9, 14, 18, 59));
+  assert.strictEqual(p('ไม่ใช่วันที่'), null);
+  assert.strictEqual(p(null), null);
+  const mk = (dateStr, maxAge) => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'billold-'));
+    const nowMs = D(2026, 12, 12, 10, 0);
+    const bs = BS.createBillSource({ dir: d, readBill: () => ({ items: [], total: 1, billNo: 'X-' + dateStr, date: dateStr }), now: () => nowMs, settleMs: 0, maxBillAgeMs: maxAge });
+    fs.writeFileSync(path.join(d, 'a.SPL'), Buffer.alloc(500, 1));
+    bs.poll(); bs.poll();
+    return bs;
+  };
+  const DAY = 24 * 3600 * 1000;
+  assert.strictEqual(mk('14-09-2566 18:59', 36 * 3600 * 1000).pending(), 0, 'บิลปี 2566 ต้องไม่เข้าคิว');
+  assert.strictEqual(mk('14-09-2566 18:59', 36 * 3600 * 1000).staleSkipped(), 1);
+  assert.strictEqual(mk('11-12-2569 23:50', 36 * 3600 * 1000).pending(), 1, 'เมื่อวานดึก ยังรับ');
+  assert.strictEqual(mk('12-12-2569 09:58', 36 * 3600 * 1000).pending(), 1, 'บิลสด รับ');
+  assert.strictEqual(mk('20-12-2569 09:58', 36 * 3600 * 1000).pending(), 0, 'ล้ำอนาคตเกิน 2 ชม. ไม่รับ');
+  assert.strictEqual(mk('14-09-2566 18:59', 0).pending(), 1, 'ปิดตัวกรอง = รับหมด (พฤติกรรมเดิม)');
+  void DAY;
+  console.log('ok - stale bill date guard');
+}

@@ -1,7 +1,7 @@
 {
   "name": "taskbar-pos-hero",
   "productName": "POS Hero",
-  "version": "1.9.0-catalog.28",
+  "version": "1.9.0-catalog.51",
   "description": "Thai POS reconciliation tool, reskinned as a taskbar-docked hero widget (inspired by TBH: Task Bar Hero)",
   "main": "main.js",
   "author": "xziramoon",
@@ -17,7 +17,8 @@
     "release": "electron-builder --publish always",
     "test": "node test/run-all.js",
     "smoke:pipeline": "electron test/electron/pipeline-smoke/main.js",
-    "harness:catalog": "electron test/electron/catalog-harness/main.js"
+    "harness:catalog": "electron test/electron/catalog-harness/main.js",
+    "build:display-app": "node scripts/build-display-app.js"
   },
   "devDependencies": {
     "electron": "^32.0.0",
@@ -41,6 +42,7 @@
       "fortune/**/*",
       "qrlock/**/*",
       "custdisplay/**/*",
+      "member/**/*",
       "renderer/**/*",
       "build/icon.ico",
       "build/tray.png",

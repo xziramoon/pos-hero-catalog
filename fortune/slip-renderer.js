@@ -4,7 +4,7 @@
 // ตอนแรกแชร์หน้าต่างเดียว แล้วปุ่มทดลองพิมพ์ปิดหน้าต่างทิ้งกลางทางขณะที่แคช 100 ใบกำลังเรนเดอร์ ("Object has been destroyed")
 const path = require('path');
 const { BrowserWindow } = require('electron');
-const { LEVEL_LABEL } = require('./logic');
+const { LEVEL_LABEL, pickRisu } = require('./logic');
 
 const SLIP_DOT_WIDTH = 576; // 80 มม. เท่าใบเสร็จ
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -40,7 +40,7 @@ function closeAll() {
 async function renderOne(w, fortune, opts, buildRaster) {
   const slip = Object.assign({}, fortune, { label: LEVEL_LABEL[fortune.level] || fortune.level });
   const height = await w.webContents.executeJavaScript(
-    `window.renderSlip(${JSON.stringify(slip)}, ${JSON.stringify({ theme: opts.theme, showZh: opts.showZh, showTh: opts.showTh, footer: opts.footer })})`
+    `window.renderSlip(${JSON.stringify(slip)}, ${JSON.stringify({ theme: opts.theme, showZh: opts.showZh, showTh: opts.showTh, footer: opts.footer, risu: opts.theme === 'christmas' ? pickRisu(opts) : undefined })})`
   );
   w.setContentSize(SLIP_DOT_WIDTH, Math.max(100, height));
   await delay(60);
@@ -70,6 +70,34 @@ async function renderCoupon(c, buildRaster) {
   } finally { destroyWindow(w); }
 }
 
+// QR โอนเงินท้ายใบเสร็จ → Buffer ESC/POS (ไม่มี ESC @ ไม่มีคำสั่งตัด) ด้วยหน้าต่างใหม่ที่ทำลายทิ้งหลังใช้
+async function renderPayQr(c, buildRaster) {
+  const w = await createWindow();
+  try {
+    const height = await w.webContents.executeJavaScript(`window.renderPayQr(${JSON.stringify(c)})`);
+    w.setContentSize(SLIP_DOT_WIDTH, Math.max(100, height));
+    await delay(60);
+    const captured = await w.webContents.capturePage({ x: 0, y: 0, width: SLIP_DOT_WIDTH, height: Math.max(100, height) });
+    const resized = captured.resize({ width: SLIP_DOT_WIDTH, quality: 'best' });
+    const size = resized.getSize();
+    return buildRaster(resized.toBitmap(), size.width, size.height, { init: false, finish: false });
+  } finally { destroyWindow(w); }
+}
+
+// ระบบสมาชิก LINE: QR รับใบเสร็จ (แบบเดียวกับ renderPayQr แต่คนละหน้าตา)
+async function renderMemberQr(c, buildRaster) {
+  const w = await createWindow();
+  try {
+    const height = await w.webContents.executeJavaScript(`window.renderMemberQr(${JSON.stringify(c)})`);
+    w.setContentSize(SLIP_DOT_WIDTH, Math.max(100, height));
+    await delay(60);
+    const captured = await w.webContents.capturePage({ x: 0, y: 0, width: SLIP_DOT_WIDTH, height: Math.max(100, height) });
+    const resized = captured.resize({ width: SLIP_DOT_WIDTH, quality: 'best' });
+    const size = resized.getSize();
+    return buildRaster(resized.toBitmap(), size.width, size.height, { init: false, finish: false });
+  } finally { destroyWindow(w); }
+}
+
 // opts: { theme, showZh, showTh, footer } (จาก logic.renderOptions) — ต้องเรียกใหม่ทุกครั้งที่ตัวเลือกเปลี่ยน
 // isStale() คืน true ถ้ามีงานเรนเดอร์ที่ใหม่กว่าเริ่มแล้ว (ยกเลิกรอบเก่า → คืน null)
 async function renderAll(fortunes, opts, buildRaster, isStale = () => false) {
@@ -86,4 +114,4 @@ async function renderAll(fortunes, opts, buildRaster, isStale = () => false) {
   }
 }
 
-module.exports = { renderAll, renderSingle, renderCoupon, closeAll };
+module.exports = { renderAll, renderSingle, renderCoupon, renderPayQr, renderMemberQr, closeAll };

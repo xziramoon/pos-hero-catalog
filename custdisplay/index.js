@@ -136,6 +136,12 @@ function trayItems() {
     const c = readCfg(); c.enabled = enabled; saveCfg(c);
     try { if (enabled) await start(); else await stop(); } catch (e) { console.warn('[custdisplay] toggle failed:', e && e.message); }
     try { if (onChange) onChange(); } catch (e) { /* ignore */ }
+  } }, { label: 'จอลูกค้า: เปิดโฟลเดอร์โฆษณา', click: () => {
+    try {
+      const dir = path.join(ctx.app.getPath('userData'), 'ads');
+      fs.mkdirSync(dir, { recursive: true });
+      require('electron').shell.openPath(dir);
+    } catch (e) { console.warn('[custdisplay] open ads folder failed:', e && e.message); }
   } }];
 }
 module.exports = { init, shutdown, trayItems, _state: () => ({ running, enabled }) };
