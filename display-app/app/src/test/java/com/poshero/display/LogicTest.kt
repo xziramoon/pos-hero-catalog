@@ -49,4 +49,39 @@ class LogicTest {
         assertFalse(Logic.pinOk("", ""))
         assertFalse(Logic.pinOk("12a4", "12a4"))
     }
+
+    @Test fun parseScanUrl_acceptsHttpsOnly() {
+        assertEquals("https://att.example.workers.dev/scan/", Logic.parseScanUrl("""{"url":"https://att.example.workers.dev/scan/"}"""))
+        assertNull(Logic.parseScanUrl("""{"url":""}"""))
+        assertNull(Logic.parseScanUrl("""{"url":"http://att.example.workers.dev/scan/"}"""))
+        assertNull(Logic.parseScanUrl("""{"url":"https://evil.com\\@x/scan"}"""))
+        assertNull(Logic.parseScanUrl("""{"url":"https://a b.com/"}"""))
+        assertNull(Logic.parseScanUrl("{}"))
+    }
+
+    @Test fun cleanScanUrl_typedByStaff() {
+        assertEquals("https://att.example.workers.dev/scan/", Logic.cleanScanUrl("  https://att.example.workers.dev/scan/ "))
+        assertNull(Logic.cleanScanUrl("http://att.example.workers.dev/scan/"))
+        assertNull(Logic.cleanScanUrl("att.example.workers.dev"))
+        assertNull(Logic.cleanScanUrl(""))
+    }
+
+    @Test fun tapCounter_threeQuickTaps() {
+        val c = Logic.TapCounter()
+        assertFalse(c.tap(0)); assertFalse(c.tap(400)); assertTrue(c.tap(800))
+        assertFalse(c.tap(900)) // เริ่มนับใหม่หลังครบ 3
+    }
+
+    @Test fun tapCounter_slowTapsDoNotCount() {
+        val c = Logic.TapCounter()
+        assertFalse(c.tap(0)); assertFalse(c.tap(1000)); assertFalse(c.tap(2400)); assertFalse(c.tap(3800))
+        assertFalse(Logic.TapCounter().tap(0))
+    }
+
+    @Test fun scanAllowed_onlyWhenIdleAndNoRecentBill() {
+        assertTrue(Logic.scanAllowed(idle = true, lastBusyAt = 0, now = 1000))
+        assertFalse(Logic.scanAllowed(idle = false, lastBusyAt = 0, now = 1000))
+        assertFalse(Logic.scanAllowed(idle = true, lastBusyAt = 5000, now = 20000))
+        assertTrue(Logic.scanAllowed(idle = true, lastBusyAt = 5000, now = 25001))
+    }
 }

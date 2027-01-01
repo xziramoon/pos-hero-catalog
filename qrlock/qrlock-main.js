@@ -59,7 +59,7 @@ function acquireServer(who) {
     serverUsers.add(who);
     if (server && serverPort !== cfg.displayPort) { try { await server.stop(); } catch (e) { /* ignore */ } server = null; } // เปลี่ยนพอร์ต
     if (!server) {
-      const s = createDisplayServer({ port: cfg.displayPort, getLastMessage: () => lastMsg, getExtraMessages: () => (lastOverlay ? [lastOverlay] : []), assetsDir: __dirname, adsDir: path.join(ctx.app.getPath('userData'), 'ads') });
+      const s = createDisplayServer({ port: cfg.displayPort, getLastMessage: () => lastMsg, getExtraMessages: () => (lastOverlay ? [lastOverlay] : []), assetsDir: __dirname, adsDir: path.join(ctx.app.getPath('userData'), 'ads'), scanUrl: process.env.STAFF_SCAN_URL || cfg.staffScanUrl || '' });
       try { await s.start(); server = s; serverPort = cfg.displayPort; } catch (e) { console.warn('[qrlock] display server failed:', e && e.message); server = null; }
     }
     return server ? serverPort : null;
